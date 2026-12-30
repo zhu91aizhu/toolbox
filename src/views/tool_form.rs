@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, KeyDownEvent, div, px, rgba};
+use gpui::{AnyElement, Context, Div, Entity, KeyDownEvent, div, px, rgba};
 
 use crate::app::ToolboxApp;
 use crate::text_input::TextInput;
@@ -72,9 +72,9 @@ fn icon_picker(selected: &str, cx: &mut Context<ToolboxApp>) -> Div {
 }
 
 impl ToolboxApp {
-    pub(crate) fn render_form_modal(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn render_form_modal(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(form) = &self.form else {
-            return div();
+            return div().into_any_element();
         };
         let editing = form.editing_id.is_some();
 
@@ -235,5 +235,6 @@ impl ToolboxApp {
                     .child(body)
                     .child(footer),
             )
+            .into_any_element()
     }
 }

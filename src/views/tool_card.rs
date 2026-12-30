@@ -19,7 +19,7 @@ fn stat_mini(glyph: &str, text: String) -> Div {
         .child(text)
 }
 
-pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> Div {
+pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoElement {
     let launch_id = tool.id.clone();
     let reveal_id = tool.id.clone();
     let favorite_id = tool.id.clone();

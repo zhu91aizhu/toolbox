@@ -42,7 +42,7 @@ pub enum SortKey {
 }
 
 impl SortKey {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             SortKey::Created => "最近添加",
             SortKey::Name => "名称",
@@ -51,7 +51,7 @@ impl SortKey {
         }
     }
 
-    fn all() -> [SortKey; 4] {
+    pub(crate) fn all() -> [SortKey; 4] {
         [
             SortKey::Created,
             SortKey::Name,
@@ -631,7 +631,7 @@ impl ToolboxApp {
             )
     }
 
-    fn render_content(&self, cx: &mut Context<Self>) -> Div {
+    fn render_content(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match self.page {
             PageId::Dashboard => self.render_dashboard(cx),
             PageId::Tools => self.render_tools_page(cx),

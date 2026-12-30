@@ -1,14 +1,14 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, KeyDownEvent, div, px, rgba};
+use gpui::{AnyElement, Context, Div, KeyDownEvent, div, px, rgba};
 
 use crate::app::ToolboxApp;
 use crate::theme;
 use crate::ui::{self, eid};
 
 impl ToolboxApp {
-    pub(crate) fn render_confirm_modal(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn render_confirm_modal(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(target) = &self.confirm else {
-            return div();
+            return div().into_any_element();
         };
         let message = format!(
             "确定要删除「{}」吗？此操作只会移除记录，不会删除磁盘上的文件。",
@@ -111,5 +111,6 @@ impl ToolboxApp {
                     )
                     .child(footer),
             )
+            .into_any_element()
     }
 }

@@ -7,7 +7,7 @@ use crate::model::PortableTool;
 use crate::theme;
 use crate::ui::{self, Tone, eid};
 
-fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> Div {
+fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoElement {
     let launch_id = tool.id.clone();
     let reveal_id = tool.id.clone();
     div()
