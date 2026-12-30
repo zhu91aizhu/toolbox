@@ -33,7 +33,9 @@ type Raw = (
 /// pe32 / pe64 的 trait 不同，用宏复用同一段解析逻辑
 macro_rules! read_from {
     ($pe:expr) => {{
+        #[allow(unused_imports)]
         use pelite::pe32::Pe as _;
+        #[allow(unused_imports)]
         use pelite::pe64::Pe as _;
 
         match $pe.resources() {
@@ -43,11 +45,20 @@ macro_rules! read_from {
                 let mut description = None;
                 if let Ok(info) = resources.version_info() {
                     if let Some(lang) = info.translation().first().copied() {
-                        name = info
+                        // FileDescription 通常才是用户认知的程序名（如 "Notepad"），
+                        // ProductName 对系统组件可能是 "Microsoft® Windows® Operating System"
+                        let file_desc = info
+                            .value(lang, "FileDescription")
+                            .filter(|s| !s.trim().is_empty());
+                        let product = info
                             .value(lang, "ProductName")
-                            .or_else(|| info.value(lang, "FileDescription"));
+                            .filter(|s| !s.trim().is_empty());
+                        name = file_desc.clone().or_else(|| product.clone());
+                        description = product
+                            .clone()
+                            .filter(|p| Some(p) != name.as_ref())
+                            .or_else(|| file_desc.clone().filter(|d| Some(d) != name.as_ref()));
                         version = info.value(lang, "FileVersion");
-                        description = info.value(lang, "FileDescription");
                     }
                     if version.is_none() {
                         version = info.fixed().map(|fixed| {
