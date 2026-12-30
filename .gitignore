@@ -4,6 +4,7 @@
 
 # 打包产物
 *.zip
+/dist
 
 # 本地数据（便携模式会在 exe 同级生成 data/）
 data/
