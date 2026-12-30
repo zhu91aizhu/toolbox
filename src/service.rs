@@ -1,0 +1,491 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
+use std::process::Command;
+
+use crate::model::{CategoryStat, Overview, PortableTool, Stats, ToolInput};
+use crate::store::{self, AppState, now_ms};
+
+fn new_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("tool-{nanos}")
+}
+
+fn file_size_mb(path: &Path) -> f64 {
+    fs::metadata(path)
+        .map(|m| (m.len() as f64) / 1_048_576.0)
+        .unwrap_or(0.0)
+}
+
+/// 程序所在目录（便携基准目录）
+pub fn app_base_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn tools_dir() -> PathBuf {
+    app_base_dir().join("tools")
+}
+
+/// 存储路径：位于程序 tools/ 目录下的转为相对路径（tools/...），其余保持原样
+pub fn to_stored_path(exe_path: &str) -> String {
+    let norm = |s: &str| s.replace('/', "\\");
+    let base = norm(&tools_dir().to_string_lossy());
+    let p = norm(exe_path);
+    let cut = base.len();
+    if p.len() > cut + 1
+        && p.as_bytes()[cut] == b'\\'
+        && p.is_char_boundary(cut)
+        && p[..cut].eq_ignore_ascii_case(&base)
+    {
+        return format!("tools/{}", p[cut + 1..].replace('\\', "/"));
+    }
+    exe_path.to_string()
+}
+
+/// 还原存储路径为绝对路径：相对路径基于程序目录解析
+pub fn resolve_tool_path(stored: &str) -> PathBuf {
+    let p = Path::new(stored);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        app_base_dir().join(p)
+    }
+}
+
+fn normalize_input(mut input: ToolInput) -> Result<ToolInput, String> {
+    input.name = input.name.trim().to_string();
+    input.exe_path = input.exe_path.trim().to_string();
+    input.category = input.category.trim().to_string();
+    input.version = input.version.trim().to_string();
+    input.description = input.description.trim().to_string();
+    input.icon = input.icon.trim().to_string();
+    input.tags = input
+        .tags
+        .iter()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    if input.name.is_empty() {
+        return Err("工具名称不能为空".into());
+    }
+    if input.exe_path.is_empty() {
+        return Err("可执行文件路径不能为空".into());
+    }
+    let resolved = resolve_tool_path(&input.exe_path);
+    if !resolved.is_file() {
+        return Err("可执行文件不存在，请检查路径".into());
+    }
+    // tools 目录下的程序存相对路径，便于整目录迁移
+    input.exe_path = to_stored_path(&resolved.to_string_lossy());
+    if input.category.is_empty() {
+        input.category = "未分类".to_string();
+    }
+    if input.icon.is_empty() {
+        input.icon = "📦".to_string();
+    }
+    Ok(input)
+}
+
+fn decorate(tool: &mut PortableTool) {
+    tool.exists = resolve_tool_path(&tool.exe_path).is_file();
+}
+
+fn decorate_all(tools: &mut [PortableTool]) {
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    if tools.is_empty() {
+        return;
+    }
+
+    // 并行检查文件存在性并设置总超时：
+    // 网络盘/已拔出的 U 盘等慢速路径可能让 is_file() 阻塞数十秒，
+    // 超时未返回的条目保留存储中的原值，避免拖慢启动与刷新。
+    let timeout = Duration::from_millis(600);
+    let (job_tx, job_rx) = mpsc::channel::<(usize, PathBuf)>();
+    let (res_tx, res_rx) = mpsc::channel::<(usize, bool)>();
+    let job_rx = Arc::new(Mutex::new(job_rx));
+
+    for (idx, tool) in tools.iter().enumerate() {
+        let _ = job_tx.send((idx, resolve_tool_path(&tool.exe_path)));
+    }
+    drop(job_tx);
+
+    // 限制并发线程数：工具很多时避免线程爆炸，慢速路径最多泄漏少量线程
+    let workers = tools.len().clamp(1, 16);
+    for _ in 0..workers {
+        let job_rx = Arc::clone(&job_rx);
+        let res_tx = res_tx.clone();
+        std::thread::spawn(move || loop {
+            let job = job_rx.lock().ok().and_then(|rx| rx.recv().ok());
+            let Some((idx, path)) = job else { break };
+            let _ = res_tx.send((idx, path.is_file()));
+        });
+    }
+    drop(res_tx);
+
+    let deadline = Instant::now() + timeout;
+    let mut results = HashMap::new();
+    while results.len() < tools.len() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match res_rx.recv_timeout(remaining) {
+            Ok((idx, exists)) => {
+                results.insert(idx, exists);
+            }
+            Err(_) => break,
+        }
+    }
+
+    for (idx, tool) in tools.iter_mut().enumerate() {
+        if let Some(exists) = results.get(&idx) {
+            tool.exists = *exists;
+        }
+    }
+}
+
+/// 把检查结果缓存回内存，后续统计直接复用，避免重复磁盘检查
+fn cache_exists(state: &AppState, all: &[PortableTool]) {
+    let Ok(mut tools) = state.tools.lock() else {
+        return;
+    };
+    let map: HashMap<&str, bool> = all.iter().map(|t| (t.id.as_str(), t.exists)).collect();
+    for tool in tools.iter_mut() {
+        if let Some(exists) = map.get(tool.id.as_str()) {
+            tool.exists = *exists;
+        }
+    }
+}
+
+fn compute_stats(all: &[PortableTool]) -> Stats {
+    let mut category_map: HashMap<String, CategoryStat> = HashMap::new();
+    for tool in all {
+        let entry = category_map
+            .entry(tool.category.clone())
+            .or_insert_with(|| CategoryStat {
+                category: tool.category.clone(),
+                count: 0,
+                size_mb: 0.0,
+                launches: 0,
+            });
+        entry.count += 1;
+        entry.size_mb += tool.size_mb;
+        entry.launches += tool.launch_count;
+    }
+    let mut category_stats: Vec<CategoryStat> = category_map.into_values().collect();
+    category_stats.sort_by(|a, b| b.count.cmp(&a.count).then(b.launches.cmp(&a.launches)));
+
+    let mut top_tools: Vec<PortableTool> = all
+        .iter()
+        .filter(|t| t.launch_count > 0)
+        .cloned()
+        .collect();
+    top_tools.sort_by(|a, b| b.launch_count.cmp(&a.launch_count));
+    top_tools.truncate(6);
+
+    let mut recent_tools: Vec<PortableTool> = all
+        .iter()
+        .filter(|t| t.last_launched_at.is_some())
+        .cloned()
+        .collect();
+    recent_tools.sort_by(|a, b| b.last_launched_at.cmp(&a.last_launched_at));
+    recent_tools.truncate(6);
+
+    Stats {
+        total_tools: all.len(),
+        total_launches: all.iter().map(|t| t.launch_count).sum(),
+        favorite_count: all.iter().filter(|t| t.favorite).count(),
+        total_size_mb: all.iter().map(|t| t.size_mb).sum(),
+        missing_count: all.iter().filter(|t| !t.exists).count(),
+        category_stats,
+        top_tools,
+        recent_tools,
+    }
+}
+
+/// 启动工具：elevated 时以管理员权限运行（ShellExecuteW "runas"，触发 UAC 提示）
+#[cfg(windows)]
+fn spawn_detached(exe: &Path, elevated: bool) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[allow(non_snake_case)]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut std::ffi::c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> *mut std::ffi::c_void;
+    }
+    const SW_SHOWNORMAL: i32 = 1;
+
+    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    let verb: Vec<u16> = if elevated {
+        "runas\0".encode_utf16().collect()
+    } else {
+        "open\0".encode_utf16().collect()
+    };
+    let file = wide(exe.as_os_str());
+    let dir = exe.parent().map(|p| wide(p.as_os_str())).unwrap_or_default();
+    let dir_ptr = if dir.is_empty() {
+        std::ptr::null()
+    } else {
+        dir.as_ptr()
+    };
+
+    let ret = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            dir_ptr,
+            SW_SHOWNORMAL,
+        )
+    };
+    if (ret as isize) <= 32 {
+        Err(match (ret as isize, elevated) {
+            (2 | 3, _) => "启动失败：可执行文件不存在".into(),
+            (5, true) => "已取消管理员授权或权限不足".into(),
+            (5, false) => "启动失败：权限不足".into(),
+            (code, _) => format!("启动失败（错误码 {code}）"),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn spawn_detached(exe: &Path, _elevated: bool) -> Result<(), String> {
+    let mut cmd = Command::new(exe);
+    if let Some(dir) = exe.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("启动失败: {e}"))
+}
+
+/// 在系统文件管理器中定位文件
+#[cfg(windows)]
+fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+    std::process::Command::new("explorer")
+        .arg(format!("/select,{}", path.display()))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开位置失败: {e}"))
+}
+
+#[cfg(not(windows))]
+fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+    let target = path.parent().unwrap_or(path);
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开位置失败: {e}"))
+}
+
+impl AppState {
+    fn lock_tools(&self) -> Result<std::sync::MutexGuard<'_, Vec<PortableTool>>, String> {
+        self.tools.lock().map_err(|_| "数据锁获取失败".to_string())
+    }
+
+    pub fn list_tools(&self) -> Result<Vec<PortableTool>, String> {
+        let mut result = {
+            let tools = self.lock_tools()?;
+            tools.clone()
+        };
+        result.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        decorate_all(&mut result);
+        cache_exists(self, &result);
+        Ok(result)
+    }
+
+    pub fn add_tool(&self, input: ToolInput) -> Result<PortableTool, String> {
+        let input = normalize_input(input)?;
+        let now = now_ms();
+        let size_mb = file_size_mb(&resolve_tool_path(&input.exe_path));
+        let mut tool = PortableTool {
+            id: new_id(),
+            name: input.name,
+            exe_path: input.exe_path,
+            icon: input.icon,
+            category: input.category,
+            version: input.version,
+            description: input.description,
+            size_mb,
+            tags: input.tags,
+            favorite: input.favorite,
+            run_as_admin: input.run_as_admin,
+            created_at: now,
+            updated_at: now,
+            last_launched_at: None,
+            launch_count: 0,
+            exists: true,
+        };
+        tool.exists = resolve_tool_path(&tool.exe_path).is_file();
+
+        let mut tools = self.lock_tools()?;
+        tools.push(tool.clone());
+        self.persist(&tools)?;
+        Ok(tool)
+    }
+
+    pub fn update_tool(&self, id: &str, input: ToolInput) -> Result<PortableTool, String> {
+        let input = normalize_input(input)?;
+        let mut tools = self.lock_tools()?;
+        let tool = tools
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or_else(|| "未找到该工具".to_string())?;
+
+        tool.name = input.name;
+        tool.exe_path = input.exe_path;
+        tool.icon = input.icon;
+        tool.category = input.category;
+        tool.version = input.version;
+        tool.description = input.description;
+        tool.size_mb = file_size_mb(&resolve_tool_path(&tool.exe_path));
+        tool.tags = input.tags;
+        tool.favorite = input.favorite;
+        tool.run_as_admin = input.run_as_admin;
+        tool.updated_at = now_ms();
+        decorate(tool);
+
+        let result = tool.clone();
+        self.persist(&tools)?;
+        Ok(result)
+    }
+
+    pub fn delete_tool(&self, id: &str) -> Result<(), String> {
+        let mut tools = self.lock_tools()?;
+        let before = tools.len();
+        tools.retain(|t| t.id != id);
+        if tools.len() == before {
+            return Err("未找到该工具".into());
+        }
+        self.persist(&tools)
+    }
+
+    pub fn toggle_favorite(&self, id: &str) -> Result<PortableTool, String> {
+        let mut tools = self.lock_tools()?;
+        let tool = tools
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or_else(|| "未找到该工具".to_string())?;
+        tool.favorite = !tool.favorite;
+        tool.updated_at = now_ms();
+        decorate(tool);
+        let result = tool.clone();
+        self.persist(&tools)?;
+        Ok(result)
+    }
+
+    pub fn launch_tool(&self, id: &str) -> Result<PortableTool, String> {
+        let mut tools = self.lock_tools()?;
+        let tool = tools
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or_else(|| "未找到该工具".to_string())?;
+
+        let exe = resolve_tool_path(&tool.exe_path);
+        if !exe.is_file() {
+            return Err("可执行文件不存在，可能已被移动或删除".into());
+        }
+        spawn_detached(&exe, tool.run_as_admin)?;
+
+        tool.launch_count += 1;
+        tool.last_launched_at = Some(now_ms());
+        tool.updated_at = now_ms();
+        let result = tool.clone();
+        self.persist(&tools)?;
+        Ok(result)
+    }
+
+    pub fn reveal_tool(&self, id: &str) -> Result<(), String> {
+        let tools = self.lock_tools()?;
+        let tool = tools
+            .iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| "未找到该工具".to_string())?;
+        let abs = resolve_tool_path(&tool.exe_path);
+        reveal_in_file_manager(&abs)
+    }
+
+    /// 一次性返回工具列表与统计，只做一次文件存在性检查，是启动/刷新的主入口
+    pub fn load_overview(&self) -> Result<Overview, String> {
+        let mut all = {
+            let tools = self.lock_tools()?;
+            tools.clone()
+        };
+        decorate_all(&mut all);
+        cache_exists(self, &all);
+
+        let mut sorted = all.clone();
+        sorted.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        let stats = compute_stats(&all);
+        Ok(Overview {
+            tools: sorted,
+            stats,
+        })
+    }
+
+    /// exists 直接复用内存缓存，不做重复磁盘检查
+    pub fn get_stats(&self) -> Result<Stats, String> {
+        let all = {
+            let tools = self.lock_tools()?;
+            tools.clone()
+        };
+        Ok(compute_stats(&all))
+    }
+
+    pub fn export_data(&self, path: &str) -> Result<usize, String> {
+        let tools = self.lock_tools()?;
+        let json = store::serialize_tools(&tools)?;
+        fs::write(path, json).map_err(|e| format!("导出失败: {e}"))?;
+        Ok(tools.len())
+    }
+
+    pub fn import_data(&self, path: &str) -> Result<usize, String> {
+        let content = fs::read_to_string(path).map_err(|e| format!("读取文件失败: {e}"))?;
+        let imported = store::parse_tools(&content)?;
+
+        let mut tools = self.lock_tools()?;
+        let existing: std::collections::HashSet<String> =
+            tools.iter().map(|t| t.id.clone()).collect();
+        let mut added = 0usize;
+        for mut tool in imported {
+            if existing.contains(&tool.id) {
+                continue;
+            }
+            tool.exe_path = to_stored_path(&tool.exe_path);
+            tool.exists = resolve_tool_path(&tool.exe_path).is_file();
+            tools.push(tool);
+            added += 1;
+        }
+        self.persist(&tools)?;
+        Ok(added)
+    }
+}

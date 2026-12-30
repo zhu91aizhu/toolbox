@@ -1,0 +1,34 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows (msvc)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # 先做类型检查，报错更聚焦（不产出可执行文件）
+      - name: cargo check
+        run: cargo check --all-targets
+
+      # 再验证链接与资源编译（rc.exe / windows-manifest）
+      - name: cargo build (release)
+        run: cargo build --release
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mzxtoolbox-windows
+          path: target/release/mzxtoolbox.exe
+          if-no-files-found: warn
