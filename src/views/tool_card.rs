@@ -94,23 +94,7 @@ pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> AnyElemen
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(46.))
-                        .h(px(46.))
-                        .rounded(px(13.))
-                        .bg(theme::category_gradient(&tool.category))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(22.))
-                        .child(if tool.icon.is_empty() {
-                            "📦".to_string()
-                        } else {
-                            tool.icon.clone()
-                        }),
-                )
+                .child(ui::tool_icon(tool, 46., 22., 13.))
                 .child(
                     div()
                         .flex()

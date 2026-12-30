@@ -1,11 +1,12 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AppContext, Context, Div, Entity, IntoElement, ParentElement, Render, Styled, TaskExt, Window,
-    div, px, rgb, rgba,
+    AppContext, Context, Div, Entity, ExternalPaths, IntoElement, ParentElement, Render, Styled,
+    TaskExt, Window, div, px, rgb, rgba,
 };
 
 use crate::model::{PortableTool, Stats, ToolInput};
@@ -13,6 +14,7 @@ use crate::store::AppState;
 use crate::text_input::TextInput;
 use crate::theme;
 use crate::ui::{self, eid};
+use crate::winmeta;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PageId {
@@ -92,6 +94,44 @@ pub struct FormState {
 pub struct ConfirmState {
     pub id: String,
     pub name: String,
+}
+
+/// 用 exe 内的版本信息预填表单（“浏览”与拖拽共用）
+fn prefill_from_exe(form: &FormState, path: &Path, cx: &mut Context<ToolboxApp>) {
+    let info = winmeta::inspect(path);
+    let path_text = path.to_string_lossy().to_string();
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let (name, version, description) = match &info {
+        Some(info) => (
+            info.name.clone().unwrap_or_else(|| stem.clone()),
+            info.version.clone().unwrap_or_default(),
+            info.description.clone().unwrap_or_default(),
+        ),
+        None => (stem, String::new(), String::new()),
+    };
+
+    form.exe_path
+        .update(cx, |input, cx| input.set_content(path_text, cx));
+
+    let name_empty = form.name.read(cx).content().trim().is_empty();
+    let version_empty = form.version.read(cx).content().trim().is_empty();
+    let description_empty = form.description.read(cx).content().trim().is_empty();
+
+    if description_empty && !description.trim().is_empty() && description != name {
+        form.description
+            .update(cx, |input, cx| input.set_content(description, cx));
+    }
+    if name_empty && !name.trim().is_empty() {
+        form.name.update(cx, |input, cx| input.set_content(name, cx));
+    }
+    if version_empty && !version.trim().is_empty() {
+        form.version
+            .update(cx, |input, cx| input.set_content(version, cx));
+    }
 }
 
 pub struct ToolboxApp {
@@ -290,6 +330,20 @@ impl ToolboxApp {
         cx.notify();
     }
 
+    pub(crate) fn open_form_for_path(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let form = self.build_form(None, cx);
+        prefill_from_exe(&form, &path, cx);
+        let focus = form.name.read(cx).handle();
+        self.form = Some(form);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
     pub(crate) fn pick_executable(&mut self, cx: &mut Context<Self>) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("可执行文件", &["exe", "bat", "cmd", "com", "msc"])
@@ -297,22 +351,37 @@ impl ToolboxApp {
         else {
             return;
         };
-        let path_text = path.to_string_lossy().to_string();
-        let base_name = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().to_string())
-            .unwrap_or_default();
         let Some(form) = &self.form else {
             return;
         };
-        let name_empty = form.name.read(cx).content().trim().is_empty();
-        form.exe_path
-            .update(cx, |input, cx| input.set_content(path_text, cx));
-        if name_empty {
-            form.name
-                .update(cx, |input, cx| input.set_content(base_name, cx));
-        }
+        prefill_from_exe(form, &path, cx);
         cx.notify();
+    }
+
+    /// 把文件拖进窗口：识别可执行文件并打开预填好的表单
+    pub(crate) fn handle_drop(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = paths.first().cloned() else {
+            return;
+        };
+        if path.is_dir() {
+            self.toast(ToastKind::Info, "暂不支持拖入文件夹，请拖入可执行文件", cx);
+            return;
+        }
+        let ext = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "exe" | "bat" | "cmd" | "com" | "msc") {
+            self.toast(ToastKind::Info, "仅支持 exe / bat / cmd 可执行文件", cx);
+            return;
+        }
+        self.open_form_for_path(path, window, cx);
     }
 
     pub(crate) fn submit_form(&mut self, cx: &mut Context<Self>) {
@@ -718,6 +787,7 @@ impl Render for ToolboxApp {
         let confirm_modal = self.confirm.as_ref().map(|_| self.render_confirm_modal(cx));
 
         div()
+            .id("app-root")
             .relative()
             .flex()
             .flex_row()
@@ -726,6 +796,11 @@ impl Render for ToolboxApp {
             .font_family(theme::FONT_FAMILY)
             .text_color(theme::text())
             .text_size(px(14.))
+            .on_drop(cx.listener(
+                |this, paths: &ExternalPaths, window, cx| {
+                    this.handle_drop(paths.paths(), window, cx)
+                },
+            ))
             .child(self.render_sidebar(cx))
             .child(
                 div()

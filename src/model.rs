@@ -8,6 +8,9 @@ pub struct PortableTool {
     pub name: String,
     pub exe_path: String,
     pub icon: String,
+    /// 从 exe 提取出的图标文件路径（相对程序目录或绝对路径），为空时回退到 emoji
+    #[serde(default)]
+    pub icon_file: Option<String>,
     pub category: String,
     pub version: String,
     pub description: String,

@@ -1,10 +1,53 @@
 use gpui::prelude::*;
 use gpui::{
-    Background, Div, ElementId, FontWeight, IntoElement, Rgba, SharedString, Stateful, div, px,
-    relative, rgba, rgb,
+    AnyElement, Background, Div, ElementId, FontWeight, IntoElement, Rgba, SharedString, Stateful,
+    div, img, px, relative, rgba, rgb,
 };
 
+use crate::model::PortableTool;
 use crate::theme;
+
+/// 工具图标：优先显示从 exe 提取的真实图标，缺失时回退到 emoji
+pub fn tool_icon(tool: &PortableTool, size: f32, glyph: f32, radius: f32) -> AnyElement {
+    let icon_path = tool
+        .icon_file
+        .as_deref()
+        .map(crate::service::resolve_tool_path)
+        .filter(|path| path.is_file());
+
+    match icon_path {
+        Some(path) => {
+            let inner = size * 0.76;
+            div()
+                .flex_none()
+                .w(px(size))
+                .h(px(size))
+                .rounded(px(radius))
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(img(path).w(px(inner)).h(px(inner)))
+                .into_any_element()
+        }
+        None => div()
+            .flex_none()
+            .w(px(size))
+            .h(px(size))
+            .rounded(px(radius))
+            .bg(theme::category_gradient(&tool.category))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(glyph))
+            .child(if tool.icon.is_empty() {
+                "📦".to_string()
+            } else {
+                tool.icon.clone()
+            })
+            .into_any_element(),
+    }
+}
 
 /// 组合出稳定的 ElementId（列表项等动态内容使用）
 pub fn eid(prefix: &str, id: &str) -> ElementId {

@@ -19,23 +19,7 @@ fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoEle
         .py(px(11.))
         .rounded(px(10.))
         .hover(|style| style.bg(rgba(0xffffff0d)))
-        .child(
-            div()
-                .flex_none()
-                .w(px(40.))
-                .h(px(40.))
-                .rounded(px(11.))
-                .bg(theme::category_gradient(&tool.category))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(18.))
-                .child(if tool.icon.is_empty() {
-                    "📦".to_string()
-                } else {
-                    tool.icon.clone()
-                }),
-        )
+        .child(ui::tool_icon(tool, 40., 18., 11.))
         .child(
             div()
                 .flex()
@@ -152,7 +136,7 @@ impl ToolboxApp {
                 ui::empty_state(
                     "🧰",
                     "开始构建你的便携工具库",
-                    "把散落在各处的绿色软件、便携应用统一登记管理：记录路径与版本，一键启动，自动统计使用情况。",
+                    "把 exe 直接拖进窗口即可添加，自动读取名称、版本与图标；也可以点击下方按钮手动登记。",
                 )
                 .child(
                     ui::btn_primary(eid("empty", "add"), "＋ 添加第一个工具").on_click(

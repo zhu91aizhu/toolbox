@@ -6,6 +6,7 @@ use std::process::Command;
 
 use crate::model::{CategoryStat, Overview, PortableTool, Stats, ToolInput};
 use crate::store::{self, AppState, now_ms};
+use crate::winmeta;
 
 fn new_id() -> String {
     let nanos = std::time::SystemTime::now()
@@ -57,6 +58,32 @@ pub fn resolve_tool_path(stored: &str) -> PathBuf {
     } else {
         app_base_dir().join(p)
     }
+}
+
+/// 图标缓存目录（与 tools.json 同级）
+pub fn icons_dir() -> PathBuf {
+    store::resolve_data_file()
+        .parent()
+        .map(|dir| dir.join("icons"))
+        .unwrap_or_else(|| PathBuf::from("icons"))
+}
+
+/// 位于程序目录内时存相对路径，便于整目录迁移
+fn to_base_relative(path: &Path) -> String {
+    match path.strip_prefix(app_base_dir()) {
+        Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+        Err(_) => path.to_string_lossy().to_string(),
+    }
+}
+
+/// 提取 exe 图标并写入缓存目录，返回可持久化的路径
+fn cache_icon(exe: &Path, id: &str) -> Option<String> {
+    let icon = winmeta::inspect(exe)?.icon?;
+    let dir = icons_dir();
+    fs::create_dir_all(&dir).ok()?;
+    let file = dir.join(format!("{id}.ico"));
+    fs::write(&file, icon).ok()?;
+    Some(to_base_relative(&file))
 }
 
 fn normalize_input(mut input: ToolInput) -> Result<ToolInput, String> {
@@ -332,6 +359,7 @@ impl AppState {
             name: input.name,
             exe_path: input.exe_path,
             icon: input.icon,
+            icon_file: None,
             category: input.category,
             version: input.version,
             description: input.description,
@@ -345,7 +373,9 @@ impl AppState {
             launch_count: 0,
             exists: true,
         };
-        tool.exists = resolve_tool_path(&tool.exe_path).is_file();
+        let resolved = resolve_tool_path(&tool.exe_path);
+        tool.exists = resolved.is_file();
+        tool.icon_file = cache_icon(&resolved, &tool.id);
 
         let mut tools = self.lock_tools()?;
         tools.push(tool.clone());
@@ -361,6 +391,7 @@ impl AppState {
             .find(|t| t.id == id)
             .ok_or_else(|| "未找到该工具".to_string())?;
 
+        let old_exe_path = tool.exe_path.clone();
         tool.name = input.name;
         tool.exe_path = input.exe_path;
         tool.icon = input.icon;
@@ -374,6 +405,20 @@ impl AppState {
         tool.updated_at = now_ms();
         decorate(tool);
 
+        // 可执行文件换了、或图标缓存丢了，就重新提取
+        let icon_missing = tool
+            .icon_file
+            .as_deref()
+            .map(|stored| !resolve_tool_path(stored).is_file())
+            .unwrap_or(true);
+        if icon_missing || old_exe_path != tool.exe_path {
+            let resolved = resolve_tool_path(&tool.exe_path);
+            let next_icon = cache_icon(&resolved, &tool.id);
+            if next_icon.is_some() {
+                tool.icon_file = next_icon;
+            }
+        }
+
         let result = tool.clone();
         self.persist(&tools)?;
         Ok(result)
@@ -381,10 +426,17 @@ impl AppState {
 
     pub fn delete_tool(&self, id: &str) -> Result<(), String> {
         let mut tools = self.lock_tools()?;
+        let removed_icon = tools
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.icon_file.clone());
         let before = tools.len();
         tools.retain(|t| t.id != id);
         if tools.len() == before {
             return Err("未找到该工具".into());
+        }
+        if let Some(stored) = removed_icon {
+            let _ = fs::remove_file(resolve_tool_path(&stored));
         }
         self.persist(&tools)
     }

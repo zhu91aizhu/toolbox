@@ -10,6 +10,7 @@ mod text_input;
 mod theme;
 mod ui;
 mod views;
+mod winmeta;
 
 use gpui::{
     App, AppContext, Bounds, QuitMode, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px,
