@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, div, px, rgba, rgb};
+use gpui::{AnyElement, Context, Div, div, px, rgba, rgb};
 
 use crate::app::ToolboxApp;
 use crate::format::{compact_time, format_number, format_size};
@@ -19,7 +19,7 @@ fn stat_mini(glyph: &str, text: String) -> Div {
         .child(text)
 }
 
-pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoElement {
+pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> AnyElement {
     let launch_id = tool.id.clone();
     let reveal_id = tool.id.clone();
     let favorite_id = tool.id.clone();
@@ -224,4 +224,5 @@ pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl Into
                 .child(div().flex_1())
                 .child(launch_button),
         )
+        .into_any_element()
 }

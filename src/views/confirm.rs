@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, KeyDownEvent, div, px, rgba};
+use gpui::{AnyElement, Context, KeyDownEvent, div, px, rgba};
 
 use crate::app::ToolboxApp;
 use crate::theme;
