@@ -51,7 +51,8 @@ macro_rules! read_from {
                     }
                     if version.is_none() {
                         version = info.fixed().map(|fixed| {
-                            format_version(fixed.dwFileVersionMS, fixed.dwFileVersionLS)
+                            let v = fixed.dwFileVersion;
+                            format_version(v.Major, v.Minor, v.Build, v.Patch)
                         });
                     }
                 }
@@ -84,11 +85,10 @@ fn read_resources(bytes: &[u8]) -> Option<Raw> {
     None
 }
 
-fn format_version(ms: u32, ls: u32) -> String {
-    let parts = [ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF];
-    if parts[2] == 0 && parts[3] == 0 {
-        format!("{}.{}", parts[0], parts[1])
+fn format_version(major: u16, minor: u16, build: u16, patch: u16) -> String {
+    if build == 0 && patch == 0 {
+        format!("{major}.{minor}")
     } else {
-        format!("{}.{}.{}.{}", parts[0], parts[1], parts[2], parts[3])
+        format!("{major}.{minor}.{build}.{patch}")
     }
 }
