@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{
-    AnyWindowHandle, App, AppContext, AsyncApp, Bounds, Global, TaskExt, WindowBounds, WindowKind,
-    WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext, AsyncApp, Bounds, Global, TaskExt, WindowBackgroundAppearance,
+    WindowBounds, WindowKind, WindowOptions, px, size,
 };
 
 use crate::store::AppState;
@@ -113,6 +113,8 @@ fn toggle(cx: &mut App, repo: &Arc<AppState>) {
             is_resizable: false,
             is_minimizable: false,
             window_min_size: Some(size(px(PANEL_WIDTH), px(PANEL_HEIGHT))),
+            // 无边框浮层：透明合成，避免窗口客户区外的未绘制区域露出白边
+            window_background: WindowBackgroundAppearance::Transparent,
             app_id: Some("mzxtoolbox".to_string()),
             ..Default::default()
         },
