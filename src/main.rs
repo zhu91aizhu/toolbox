@@ -38,7 +38,7 @@ fn main() {
                     app_id: Some("mzxtoolbox".to_string()),
                     ..Default::default()
                 },
-                |_, cx| cx.new(ToolboxApp::new),
+                |window, cx| cx.new(|cx| ToolboxApp::new(window, cx)),
             )
             .detach_and_log_err(cx);
             cx.activate(true);

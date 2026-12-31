@@ -19,7 +19,8 @@ fn stat_mini(glyph: &str, text: String) -> Div {
         .child(text)
 }
 
-pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> AnyElement {
+pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxApp>) -> AnyElement {
+    let card_id = tool.id.clone();
     let launch_id = tool.id.clone();
     let reveal_id = tool.id.clone();
     let favorite_id = tool.id.clone();
@@ -60,7 +61,10 @@ pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> AnyElemen
             cx.listener(move |this, _, _, cx| this.on_launch(&launch_id, cx)),
         )
     } else {
-        ui::btn_sm(ui::btn_ghost(eid("launch", &launch_id), "▶ 启动")).opacity(0.5)
+        let relocate_id = tool.id.clone();
+        ui::btn_sm(ui::btn_ghost(eid("relocate", &relocate_id), "🔗 重新定位"))
+            .text_color(theme::warning())
+            .on_click(cx.listener(move |this, _, _, cx| this.on_relocate(&relocate_id, cx)))
     };
 
     let favorite_button = ui::icon_btn(
@@ -82,8 +86,20 @@ pub fn tool_card(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> AnyElemen
         .p(px(18.))
         .rounded(px(14.))
         .border_1()
-        .border_color(theme::border())
-        .bg(theme::card_bg())
+        .border_color(if selected {
+            rgba(0x6366f1cc)
+        } else {
+            theme::border()
+        })
+        .bg(if selected {
+            rgba(0xffffff1c)
+        } else {
+            theme::card_bg()
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.selected_id = Some(card_id.clone());
+            cx.notify();
+        }))
         .hover(|style| {
             style
                 .border_color(rgba(0x6366f166))

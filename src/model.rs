@@ -7,6 +7,12 @@ pub struct PortableTool {
     pub id: String,
     pub name: String,
     pub exe_path: String,
+    /// 启动参数（原样传给可执行文件，可为空）
+    #[serde(default)]
+    pub args: String,
+    /// 工作目录（为空时使用可执行文件所在目录）
+    #[serde(default)]
+    pub working_dir: String,
     pub icon: String,
     /// 从 exe 提取出的图标文件路径（相对程序目录或绝对路径），为空时回退到 emoji
     #[serde(default)]
@@ -35,6 +41,10 @@ pub struct PortableTool {
 pub struct ToolInput {
     pub name: String,
     pub exe_path: String,
+    #[serde(default)]
+    pub args: String,
+    #[serde(default)]
+    pub working_dir: String,
     pub icon: String,
     pub category: String,
     pub version: String,

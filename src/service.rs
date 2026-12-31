@@ -89,6 +89,8 @@ fn cache_icon(exe: &Path, id: &str) -> Option<String> {
 fn normalize_input(mut input: ToolInput) -> Result<ToolInput, String> {
     input.name = input.name.trim().to_string();
     input.exe_path = input.exe_path.trim().to_string();
+    input.args = input.args.trim().to_string();
+    input.working_dir = input.working_dir.trim().to_string();
     input.category = input.category.trim().to_string();
     input.version = input.version.trim().to_string();
     input.description = input.description.trim().to_string();
@@ -109,6 +111,9 @@ fn normalize_input(mut input: ToolInput) -> Result<ToolInput, String> {
     let resolved = resolve_tool_path(&input.exe_path);
     if !resolved.is_file() {
         return Err("可执行文件不存在，请检查路径".into());
+    }
+    if !input.working_dir.is_empty() && !Path::new(&input.working_dir).is_dir() {
+        return Err("工作目录不存在，请重新选择".into());
     }
     // tools 目录下的程序存相对路径，便于整目录迁移
     input.exe_path = to_stored_path(&resolved.to_string_lossy());
@@ -243,7 +248,12 @@ fn compute_stats(all: &[PortableTool]) -> Stats {
 
 /// 启动工具：elevated 时以管理员权限运行（ShellExecuteW "runas"，触发 UAC 提示）
 #[cfg(windows)]
-fn spawn_detached(exe: &Path, elevated: bool) -> Result<(), String> {
+fn spawn_detached(
+    exe: &Path,
+    elevated: bool,
+    args: &str,
+    working_dir: &str,
+) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
 
     #[allow(non_snake_case)]
@@ -269,7 +279,22 @@ fn spawn_detached(exe: &Path, elevated: bool) -> Result<(), String> {
         "open\0".encode_utf16().collect()
     };
     let file = wide(exe.as_os_str());
-    let dir = exe.parent().map(|p| wide(p.as_os_str())).unwrap_or_default();
+    let params = if args.trim().is_empty() {
+        Vec::new()
+    } else {
+        wide(std::ffi::OsStr::new(args))
+    };
+    // 未指定工作目录时沿用可执行文件所在目录
+    let dir = if working_dir.trim().is_empty() {
+        exe.parent().map(|p| wide(p.as_os_str())).unwrap_or_default()
+    } else {
+        wide(std::ffi::OsStr::new(working_dir))
+    };
+    let params_ptr = if params.is_empty() {
+        std::ptr::null()
+    } else {
+        params.as_ptr()
+    };
     let dir_ptr = if dir.is_empty() {
         std::ptr::null()
     } else {
@@ -281,7 +306,7 @@ fn spawn_detached(exe: &Path, elevated: bool) -> Result<(), String> {
             std::ptr::null_mut(),
             verb.as_ptr(),
             file.as_ptr(),
-            std::ptr::null(),
+            params_ptr,
             dir_ptr,
             SW_SHOWNORMAL,
         )
@@ -298,10 +323,43 @@ fn spawn_detached(exe: &Path, elevated: bool) -> Result<(), String> {
     }
 }
 
+/// 按空格切分启动参数，支持用引号包裹带空格的参数
+#[cfg_attr(windows, allow(dead_code))]
+fn split_args(args: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for ch in args.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => current.push(c),
+            (None, '"' | '\'') => quote = Some(ch),
+            (None, c) if c.is_whitespace() => {
+                if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            (None, c) => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
 #[cfg(not(windows))]
-fn spawn_detached(exe: &Path, _elevated: bool) -> Result<(), String> {
+fn spawn_detached(
+    exe: &Path,
+    _elevated: bool,
+    args: &str,
+    working_dir: &str,
+) -> Result<(), String> {
     let mut cmd = Command::new(exe);
-    if let Some(dir) = exe.parent() {
+    cmd.args(split_args(args));
+    if !working_dir.trim().is_empty() {
+        cmd.current_dir(working_dir);
+    } else if let Some(dir) = exe.parent() {
         cmd.current_dir(dir);
     }
     cmd.spawn()
@@ -358,6 +416,8 @@ impl AppState {
             id: new_id(),
             name: input.name,
             exe_path: input.exe_path,
+            args: input.args,
+            working_dir: input.working_dir,
             icon: input.icon,
             icon_file: None,
             category: input.category,
@@ -394,6 +454,8 @@ impl AppState {
         let old_exe_path = tool.exe_path.clone();
         tool.name = input.name;
         tool.exe_path = input.exe_path;
+        tool.args = input.args;
+        tool.working_dir = input.working_dir;
         tool.icon = input.icon;
         tool.category = input.category;
         tool.version = input.version;
@@ -419,6 +481,29 @@ impl AppState {
             }
         }
 
+        let result = tool.clone();
+        self.persist(&tools)?;
+        Ok(result)
+    }
+
+    /// 失效路径重新定位：更新路径、体积与图标
+    pub fn relocate_tool(&self, id: &str, new_path: &str) -> Result<PortableTool, String> {
+        let resolved = resolve_tool_path(new_path.trim());
+        if !resolved.is_file() {
+            return Err("所选文件不存在".into());
+        }
+        let mut tools = self.lock_tools()?;
+        let tool = tools
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or_else(|| "未找到该工具".to_string())?;
+        tool.exe_path = to_stored_path(&resolved.to_string_lossy());
+        tool.size_mb = file_size_mb(&resolved);
+        tool.exists = true;
+        tool.updated_at = now_ms();
+        if let Some(icon) = cache_icon(&resolved, &tool.id) {
+            tool.icon_file = Some(icon);
+        }
         let result = tool.clone();
         self.persist(&tools)?;
         Ok(result)
@@ -466,7 +551,7 @@ impl AppState {
         if !exe.is_file() {
             return Err("可执行文件不存在，可能已被移动或删除".into());
         }
-        spawn_detached(&exe, tool.run_as_admin)?;
+        spawn_detached(&exe, tool.run_as_admin, &tool.args, &tool.working_dir)?;
 
         tool.launch_count += 1;
         tool.last_launched_at = Some(now_ms());

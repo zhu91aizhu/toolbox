@@ -139,6 +139,38 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .gap(px(15.))
+                    .child(field("启动参数（可选）", false, form.args.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap(px(7.))
+                            .child(ui::field_label("工作目录（可选）", false))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .child(form.working_dir.clone()),
+                                    )
+                                    .child(
+                                        ui::btn_ghost(eid("form", "workdir"), "📁").on_click(
+                                            cx.listener(|this, _, _, cx| this.pick_working_dir(cx)),
+                                        ),
+                                    ),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(15.))
                     .child(field("版本", false, form.version.clone()))
                     .child(field("标签（逗号分隔）", false, form.tags.clone())),
             )

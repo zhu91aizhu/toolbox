@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AppContext, Context, Div, Entity, ExternalPaths, IntoElement, ParentElement, Render, Styled,
-    TaskExt, Window, div, px, rgb, rgba,
+    AppContext, Context, Div, Entity, ExternalPaths, FocusHandle, IntoElement, KeyDownEvent,
+    ParentElement, Render, Styled, TaskExt, Window, div, px, rgb, rgba,
 };
 
 use crate::model::{PortableTool, Stats, ToolInput};
@@ -81,6 +81,8 @@ pub struct FormState {
     pub editing_id: Option<String>,
     pub name: Entity<TextInput>,
     pub exe_path: Entity<TextInput>,
+    pub args: Entity<TextInput>,
+    pub working_dir: Entity<TextInput>,
     pub category: Entity<TextInput>,
     pub version: Entity<TextInput>,
     pub tags: Entity<TextInput>,
@@ -147,10 +149,16 @@ pub struct ToolboxApp {
     pub(crate) search: Entity<TextInput>,
     pub(crate) category: Option<String>,
     pub(crate) sort: SortKey,
+    /// 键盘导航下当前选中的工具 id
+    pub(crate) selected_id: Option<String>,
+    /// 窗口级焦点，保证焦点不在输入框时也能收到快捷键
+    focus_handle: FocusHandle,
 }
 
 impl ToolboxApp {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
         let repo = Arc::new(AppState::load());
         let (tools, stats) = match repo.load_overview() {
             Ok(overview) => (overview.tools, Some(overview.stats)),
@@ -175,6 +183,8 @@ impl ToolboxApp {
             search,
             category: None,
             sort: SortKey::Created,
+            selected_id: None,
+            focus_handle,
         }
     }
 
@@ -283,6 +293,8 @@ impl ToolboxApp {
     fn build_form(&self, editing: Option<PortableTool>, cx: &mut Context<Self>) -> FormState {
         let name = cx.new(|cx| TextInput::new("如：7-Zip 便携版", None, cx));
         let exe_path = cx.new(|cx| TextInput::new(r"D:\Portable\App\app.exe", None, cx));
+        let args = cx.new(|cx| TextInput::new("如：--portable（可留空）", None, cx));
+        let working_dir = cx.new(|cx| TextInput::new("留空则使用程序所在目录", None, cx));
         let category = cx.new(|cx| TextInput::new("如：压缩工具", None, cx));
         let version = cx.new(|cx| TextInput::new("如：24.08", None, cx));
         let tags = cx.new(|cx| TextInput::new("压缩, 开源, 免费", None, cx));
@@ -292,6 +304,8 @@ impl ToolboxApp {
             Some(tool) => {
                 name.update(cx, |input, cx| input.set_content(tool.name.clone(), cx));
                 exe_path.update(cx, |input, cx| input.set_content(tool.exe_path.clone(), cx));
+                args.update(cx, |input, cx| input.set_content(tool.args.clone(), cx));
+                working_dir.update(cx, |input, cx| input.set_content(tool.working_dir.clone(), cx));
                 category.update(cx, |input, cx| input.set_content(tool.category.clone(), cx));
                 version.update(cx, |input, cx| input.set_content(tool.version.clone(), cx));
                 tags.update(cx, |input, cx| {
@@ -314,6 +328,8 @@ impl ToolboxApp {
             editing_id,
             name,
             exe_path,
+            args,
+            working_dir,
             category,
             version,
             tags,
@@ -356,6 +372,127 @@ impl ToolboxApp {
         };
         prefill_from_exe(form, &path, cx);
         cx.notify();
+    }
+
+    pub(crate) fn pick_working_dir(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = rfd::FileDialog::new().pick_folder() else {
+            return;
+        };
+        let Some(form) = &self.form else {
+            return;
+        };
+        let text = path.to_string_lossy().to_string();
+        form.working_dir
+            .update(cx, |input, cx| input.set_content(text, cx));
+        cx.notify();
+    }
+
+    /// 失效路径重新定位：选一个新文件替换旧路径
+    pub(crate) fn on_relocate(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(tool) = self.tools.iter().find(|tool| tool.id == id).cloned() else {
+            return;
+        };
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("可执行文件", &["exe", "bat", "cmd", "com", "msc"]);
+        let old = crate::service::resolve_tool_path(&tool.exe_path);
+        if let Some(dir) = old.parent().filter(|dir| dir.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(path) = dialog.pick_file() else {
+            return;
+        };
+        match self.repo.relocate_tool(id, &path.to_string_lossy()) {
+            Ok(tool) => {
+                self.toast(
+                    ToastKind::Success,
+                    format!("已重新定位「{}」", tool.name),
+                    cx,
+                );
+                self.refresh(cx);
+            }
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
+    // ---------- 键盘导航 ----------
+
+    /// 在当前筛选结果里上下移动选中项
+    fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let list = self.filtered_tools(cx);
+        if list.is_empty() {
+            self.selected_id = None;
+            cx.notify();
+            return;
+        }
+        let last = list.len() - 1;
+        let current = self
+            .selected_id
+            .as_ref()
+            .and_then(|id| list.iter().position(|tool| &tool.id == id));
+        let next = match (current, delta < 0) {
+            (None, true) => last,
+            (None, false) => 0,
+            (Some(0), true) => 0,
+            (Some(index), true) => index - 1,
+            (Some(index), false) => (index + 1).min(last),
+        };
+        self.selected_id = Some(list[next].id.clone());
+        cx.notify();
+    }
+
+    /// 全局快捷键：↑↓ 选择、Enter 启动、Ctrl+F 聚焦搜索、Esc 清空
+    pub(crate) fn handle_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // 弹窗打开时按键交给弹窗自己处理
+        if self.form.is_some() || self.confirm.is_some() {
+            return;
+        }
+        let keystroke = &event.keystroke;
+        match keystroke.key.as_str() {
+            "f" | "F" if keystroke.modifiers.control => {
+                let handle = self.search.read(cx).handle();
+                window.focus(&handle, cx);
+                self.selected_id = None;
+                cx.notify();
+            }
+            "up" if self.page == PageId::Tools => self.move_selection(-1, cx),
+            "down" if self.page == PageId::Tools => self.move_selection(1, cx),
+            "enter" if self.page == PageId::Tools => {
+                let target = self.selected_id.clone().filter(|id| {
+                    self.tools.iter().any(|tool| &tool.id == id && tool.exists)
+                });
+                if let Some(id) = target {
+                    self.on_launch(&id, cx);
+                }
+            }
+            "escape" => {
+                if !self.search.read(cx).content().is_empty() {
+                    self.search.update(cx, |input, cx| input.clear(cx));
+                }
+                self.selected_id = None;
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// 从自动备份恢复数据
+    pub(crate) fn restore_backup(&mut self, path: String, cx: &mut Context<Self>) {
+        match self.repo.restore_backup(&path) {
+            Ok(count) => {
+                self.toast(
+                    ToastKind::Success,
+                    format!("已从备份恢复 {count} 条记录"),
+                    cx,
+                );
+                self.refresh(cx);
+            }
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
     }
 
     /// 把文件拖进窗口：识别可执行文件并打开预填好的表单
@@ -421,6 +558,8 @@ impl ToolboxApp {
         let input = ToolInput {
             name: form.name.read(cx).content().trim().to_string(),
             exe_path: form.exe_path.read(cx).content().trim().to_string(),
+            args: form.args.read(cx).content().trim().to_string(),
+            working_dir: form.working_dir.read(cx).content().trim().to_string(),
             icon: form.icon.clone(),
             category: form.category.read(cx).content().trim().to_string(),
             version: form.version.read(cx).content().trim().to_string(),
@@ -796,11 +935,15 @@ impl Render for ToolboxApp {
             .font_family(theme::FONT_FAMILY)
             .text_color(theme::text())
             .text_size(px(14.))
+            .track_focus(&self.focus_handle)
             .on_drop(cx.listener(
                 |this, paths: &ExternalPaths, window, cx| {
                     this.handle_drop(paths.paths(), window, cx)
                 },
             ))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.handle_key(event, window, cx)
+            }))
             .child(self.render_sidebar(cx))
             .child(
                 div()

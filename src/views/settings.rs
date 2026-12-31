@@ -2,7 +2,7 @@ use gpui::prelude::*;
 use gpui::{Context, Div, IntoElement, div, px, rgba};
 
 use crate::app::ToolboxApp;
-use crate::format::format_number;
+use crate::format::{date_time, format_number};
 use crate::theme;
 use crate::ui::{self, eid};
 
@@ -61,6 +61,74 @@ impl ToolboxApp {
                         .on_click(cx.listener(|this, _, _, cx| this.import_data(cx))),
                 )),
         );
+
+        let backups = crate::store::list_backups();
+        let mut backup_panel = ui::panel()
+            .mb(px(16.))
+            .child(ui::panel_title(
+                "🗂",
+                "自动备份",
+                Some(format!("已保留 {} 份 · 最多 10 份", backups.len())),
+            ))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::text3())
+                    .mb(px(6.))
+                    .child(format!(
+                        "每次写入数据前自动快照到 {}，5 分钟内最多一份；恢复前也会先备份当前数据。",
+                        crate::store::backups_dir().to_string_lossy()
+                    )),
+            );
+        if backups.is_empty() {
+            backup_panel =
+                backup_panel.child(ui::muted("还没有备份，修改任意一条数据后会自动生成。"));
+        } else {
+            for entry in &backups {
+                let path = entry.path.clone();
+                backup_panel = backup_panel.child(
+                    div()
+                        .id(eid("backup", &entry.name))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .py(px(10.))
+                        .border_b_1()
+                        .border_color(rgba(0xffffff0d))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .font_family(theme::MONO_FAMILY)
+                                .text_size(px(11.5))
+                                .text_color(theme::text3())
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(entry.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text3())
+                                .child(date_time(Some(entry.stamp_ms))),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text3())
+                                .child(format!("{:.1} KB", entry.size_kb)),
+                        )
+                        .child(
+                            ui::btn_sm(ui::btn_ghost(eid("restore", &entry.name), "恢复"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.restore_backup(path.clone(), cx)
+                                })),
+                        ),
+                );
+            }
+        }
+        page = page.child(backup_panel);
 
         page = page.child(
             ui::panel()

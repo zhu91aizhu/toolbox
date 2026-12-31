@@ -30,6 +30,7 @@ impl ToolboxApp {
                     ))
                 }))
                 .child(div().flex_1())
+                .child(ui::muted("↑↓ 选择 · Enter 启动 · Ctrl+F 搜索"))
                 .child(ui::icon_btn(eid("tools", "refresh"), "⟳").on_click(
                     cx.listener(|this, _, _, cx| this.refresh(cx)),
                 )),
@@ -92,7 +93,10 @@ impl ToolboxApp {
                     .flex()
                     .flex_wrap()
                     .gap(px(16.))
-                    .children(list.iter().map(|tool| tool_card(tool, cx))),
+                    .children(list.iter().map(|tool| {
+                        let selected = self.selected_id.as_deref() == Some(tool.id.as_str());
+                        tool_card(tool, selected, cx)
+                    })),
             );
         }
 
