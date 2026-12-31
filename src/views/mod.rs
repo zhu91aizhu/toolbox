@@ -1,5 +1,7 @@
+pub mod category_panel;
 pub mod confirm;
 pub mod dashboard;
+pub mod prompt;
 pub mod quick_panel;
 pub mod settings;
 pub mod stats;

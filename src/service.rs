@@ -658,6 +658,195 @@ impl AppState {
         reveal_in_file_manager(&abs)
     }
 
+    /// 批量设置收藏状态，返回实际改动数量
+    pub fn set_favorite_many(&self, ids: &[String], favorite: bool) -> Result<usize, String> {
+        let mut tools = self.lock_tools()?;
+        let now = now_ms();
+        let mut changed = 0;
+        for tool in tools.iter_mut() {
+            if ids.iter().any(|id| id == &tool.id) && tool.favorite != favorite {
+                tool.favorite = favorite;
+                tool.updated_at = now;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.persist(&tools)?;
+        }
+        Ok(changed)
+    }
+
+    /// 批量改分类
+    pub fn set_category_many(&self, ids: &[String], category: &str) -> Result<usize, String> {
+        let category = category.trim();
+        let category = if category.is_empty() {
+            "未分类"
+        } else {
+            category
+        };
+        let mut tools = self.lock_tools()?;
+        let now = now_ms();
+        let mut changed = 0;
+        for tool in tools.iter_mut() {
+            if ids.iter().any(|id| id == &tool.id) && tool.category != category {
+                tool.category = category.to_string();
+                tool.updated_at = now;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.persist(&tools)?;
+        }
+        Ok(changed)
+    }
+
+    /// 批量加标签（已存在的标签会跳过）
+    pub fn add_tags_many(&self, ids: &[String], tags: &[String]) -> Result<usize, String> {
+        let mut tools = self.lock_tools()?;
+        let now = now_ms();
+        let mut changed = 0;
+        for tool in tools.iter_mut() {
+            if !ids.iter().any(|id| id == &tool.id) {
+                continue;
+            }
+            let mut touched = false;
+            for tag in tags {
+                if !tool.tags.iter().any(|existing| existing == tag) {
+                    tool.tags.push(tag.clone());
+                    touched = true;
+                }
+            }
+            if touched {
+                tool.updated_at = now;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.persist(&tools)?;
+        }
+        Ok(changed)
+    }
+
+    /// 批量移除标签
+    pub fn remove_tags_many(&self, ids: &[String], tags: &[String]) -> Result<usize, String> {
+        let mut tools = self.lock_tools()?;
+        let now = now_ms();
+        let mut changed = 0;
+        for tool in tools.iter_mut() {
+            if !ids.iter().any(|id| id == &tool.id) {
+                continue;
+            }
+            let before = tool.tags.len();
+            tool.tags
+                .retain(|existing| !tags.iter().any(|tag| tag == existing));
+            if tool.tags.len() != before {
+                tool.updated_at = now;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.persist(&tools)?;
+        }
+        Ok(changed)
+    }
+
+    /// 批量删除记录（同时清理图标缓存），返回删除数量
+    pub fn delete_many(&self, ids: &[String]) -> Result<usize, String> {
+        let mut tools = self.lock_tools()?;
+        let removed_icons: Vec<String> = tools
+            .iter()
+            .filter(|tool| ids.iter().any(|id| id == &tool.id))
+            .filter_map(|tool| tool.icon_file.clone())
+            .collect();
+        let before = tools.len();
+        tools.retain(|tool| !ids.iter().any(|id| id == &tool.id));
+        let removed = before - tools.len();
+        if removed == 0 {
+            return Ok(0);
+        }
+        for stored in removed_icons {
+            let _ = fs::remove_file(resolve_tool_path(&stored));
+        }
+        self.persist(&tools)?;
+        Ok(removed)
+    }
+
+    /// 分类重命名：把分类 from 下的工具全部改到 to
+    pub fn rename_category(&self, from: &str, to: &str) -> Result<usize, String> {
+        let to = to.trim();
+        if to.is_empty() {
+            return Err("分类名称不能为空".into());
+        }
+        let mut tools = self.lock_tools()?;
+        let now = now_ms();
+        let mut changed = 0;
+        for tool in tools.iter_mut() {
+            if tool.category == from {
+                tool.category = to.to_string();
+                tool.updated_at = now;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.persist(&tools)?;
+        }
+        Ok(changed)
+    }
+
+    /// 删除分类：其中的工具移动到「未分类」
+    pub fn delete_category(&self, name: &str) -> Result<usize, String> {
+        let mut tools = self.lock_tools()?;
+        let now = now_ms();
+        let mut changed = 0;
+        for tool in tools.iter_mut() {
+            if tool.category == name {
+                tool.category = "未分类".to_string();
+                tool.updated_at = now;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.persist(&tools)?;
+        }
+        Ok(changed)
+    }
+
+    /// 整组启动：逐个拉起并统计成功/失败，最后只落盘一次
+    pub fn launch_many(&self, ids: &[String]) -> Result<(usize, Vec<String>), String> {
+        let mut tools = self.lock_tools()?;
+        let now = now_ms();
+        let mut launched = 0;
+        let mut errors: Vec<String> = Vec::new();
+        for tool in tools.iter_mut() {
+            if !ids.iter().any(|id| id == &tool.id) {
+                continue;
+            }
+            let exe = resolve_tool_path(&tool.exe_path);
+            if !exe.is_file() {
+                errors.push(format!("{}：可执行文件不存在", tool.name));
+                continue;
+            }
+            match spawn_detached(
+                &exe,
+                tool.run_as_admin,
+                tool.args.trim(),
+                tool.working_dir.trim(),
+            ) {
+                Ok(()) => {
+                    tool.launch_count += 1;
+                    tool.last_launched_at = Some(now);
+                    tool.updated_at = now;
+                    launched += 1;
+                }
+                Err(err) => errors.push(format!("{}：{err}", tool.name)),
+            }
+        }
+        if launched > 0 {
+            self.persist(&tools)?;
+        }
+        Ok((launched, errors))
+    }
+
     /// 一次性返回工具列表与统计，只做一次文件存在性检查，是启动/刷新的主入口
     pub fn load_overview(&self) -> Result<Overview, String> {
         let mut all = {

@@ -53,6 +53,16 @@ pub fn preset(id: &str) -> &'static HotkeyPreset {
         .unwrap_or(&HOTKEY_PRESETS[0])
 }
 
+/// 自定义集合：把一组工具存成命名集合，便于整组筛选与一键启动
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCollection {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub tool_ids: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -62,6 +72,8 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     /// 登录时自动启动
     pub autostart: bool,
+    /// 自定义集合
+    pub collections: Vec<ToolCollection>,
 }
 
 impl Default for AppSettings {
@@ -70,6 +82,7 @@ impl Default for AppSettings {
             hotkey: HOTKEY_PRESETS[0].id.to_string(),
             close_to_tray: true,
             autostart: false,
+            collections: Vec::new(),
         }
     }
 }

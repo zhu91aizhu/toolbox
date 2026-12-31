@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -6,12 +6,13 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AppContext, ClipboardItem, Context, Div, Entity, ExternalPaths, FocusHandle, IntoElement,
-    KeyDownEvent, ParentElement, Pixels, Point, Render, Styled, TaskExt, Window, div, px, rgb,
-    rgba,
+    KeyDownEvent, Modifiers, ParentElement, Pixels, Point, Render, Styled, TaskExt, Window, div,
+    px, rgb, rgba,
 };
 
 use crate::model::{LaunchProfile, PortableTool, Stats, ToolInput};
 use crate::service::LaunchSpec;
+use crate::settings;
 use crate::store::AppState;
 use crate::text_input::TextInput;
 use crate::theme;
@@ -43,6 +44,7 @@ pub enum SortKey {
     Name,
     Launches,
     Recent,
+    Size,
 }
 
 impl SortKey {
@@ -52,17 +54,26 @@ impl SortKey {
             SortKey::Name => "名称",
             SortKey::Launches => "启动次数",
             SortKey::Recent => "最近使用",
+            SortKey::Size => "占用空间",
         }
     }
 
-    pub(crate) fn all() -> [SortKey; 4] {
+    pub(crate) fn all() -> [SortKey; 5] {
         [
             SortKey::Created,
             SortKey::Name,
             SortKey::Launches,
             SortKey::Recent,
+            SortKey::Size,
         ]
     }
+}
+
+/// 工具库的展示方式
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    Grid,
+    List,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -112,8 +123,35 @@ pub struct ToolMenu {
 }
 
 pub struct ConfirmState {
-    pub id: String,
-    pub name: String,
+    /// 待删除的工具 id（支持批量）
+    pub ids: Vec<String>,
+    /// 弹窗里展示的对象名称
+    pub label: String,
+}
+
+/// 通用输入弹窗的用途
+#[derive(Clone)]
+pub enum PromptKind {
+    /// 重命名分类
+    RenameCategory { from: String },
+    /// 批量设置分类
+    SetCategory,
+    /// 批量添加标签
+    AddTags,
+    /// 批量移除标签
+    RemoveTags,
+    /// 把当前选中存成集合
+    NewCollection,
+}
+
+/// 通用输入弹窗（重命名分类 / 改分类 / 加标签 / 新建集合共用）
+pub struct PromptState {
+    pub kind: PromptKind,
+    pub title: String,
+    pub hint: String,
+    pub confirm: String,
+    pub value: Entity<TextInput>,
+    pub error: Option<String>,
 }
 
 /// 用 exe 内的版本信息预填表单（“浏览”与拖拽共用）
@@ -155,6 +193,14 @@ fn prefill_from_exe(form: &FormState, path: &Path, cx: &mut Context<ToolboxApp>)
     }
 }
 
+/// 把「逗号分隔」的输入切成标签列表（中英文逗号都支持）
+fn parse_tags(text: &str) -> Vec<String> {
+    text.split([',', '，'])
+        .map(|tag| tag.trim().to_string())
+        .filter(|tag| !tag.is_empty())
+        .collect()
+}
+
 /// 新建一行启动模板输入框
 fn new_profile_row(
     cx: &mut Context<ToolboxApp>,
@@ -188,6 +234,22 @@ pub struct ToolboxApp {
     pub(crate) search: Entity<TextInput>,
     pub(crate) category: Option<String>,
     pub(crate) sort: SortKey,
+    pub(crate) view: ViewMode,
+    /// 标签筛选
+    pub(crate) tag_filter: Option<String>,
+    /// 仅看收藏 / 仅看失效路径
+    pub(crate) only_favorite: bool,
+    pub(crate) only_missing: bool,
+    /// 当前应用的集合 id
+    pub(crate) collection: Option<String>,
+    /// 多选：待批量操作的工具 id 集合
+    pub(crate) selection: BTreeSet<String>,
+    /// Shift 范围选择的锚点
+    selection_anchor: Option<String>,
+    /// 分类管理面板是否展开
+    pub(crate) category_panel: bool,
+    /// 通用输入弹窗
+    pub(crate) prompt: Option<PromptState>,
     /// 键盘导航下当前选中的工具 id
     pub(crate) selected_id: Option<String>,
     /// 鼠标悬停的卡片 id，拖文件到卡片上时作为启动参数
@@ -227,6 +289,15 @@ impl ToolboxApp {
             search,
             category: None,
             sort: SortKey::Created,
+            view: ViewMode::Grid,
+            tag_filter: None,
+            only_favorite: false,
+            only_missing: false,
+            collection: None,
+            selection: BTreeSet::new(),
+            selection_anchor: None,
+            category_panel: false,
+            prompt: None,
             selected_id: None,
             hover_card: None,
             menu: None,
@@ -307,9 +378,30 @@ impl ToolboxApp {
 
     pub(crate) fn request_delete(&mut self, tool: &PortableTool, cx: &mut Context<Self>) {
         self.confirm = Some(ConfirmState {
-            id: tool.id.clone(),
-            name: tool.name.clone(),
+            ids: vec![tool.id.clone()],
+            label: format!("「{}」", tool.name),
         });
+        cx.notify();
+    }
+
+    /// 批量删除前确认
+    pub(crate) fn request_delete_selection(&mut self, cx: &mut Context<Self>) {
+        let ids = self.target_ids();
+        if ids.is_empty() {
+            return;
+        }
+        let label = if ids.len() == 1 {
+            let name = self
+                .tools
+                .iter()
+                .find(|tool| tool.id == ids[0])
+                .map(|tool| tool.name.clone())
+                .unwrap_or_default();
+            format!("「{name}」")
+        } else {
+            format!("选中的 {} 个工具", ids.len())
+        };
+        self.confirm = Some(ConfirmState { ids, label });
         cx.notify();
     }
 
@@ -317,9 +409,16 @@ impl ToolboxApp {
         let Some(target) = self.confirm.take() else {
             return;
         };
-        match self.repo.delete_tool(&target.id) {
-            Ok(()) => {
-                self.toast(ToastKind::Success, format!("已删除「{}」", target.name), cx);
+        let many = target.ids.len() > 1;
+        match self.repo.delete_many(&target.ids) {
+            Ok(count) => {
+                let text = if many {
+                    format!("已删除 {count} 条工具记录")
+                } else {
+                    format!("已删除{}", target.label)
+                };
+                self.selection.clear();
+                self.toast(ToastKind::Success, text, cx);
                 self.refresh(cx);
             }
             Err(err) => self.toast(ToastKind::Error, err, cx),
@@ -567,6 +666,418 @@ impl ToolboxApp {
         self.toast(ToastKind::Success, "已复制可执行文件路径", cx);
     }
 
+    // ---------- 多选 ----------
+
+    /// 卡片点击：Shift 范围选择、Ctrl 追加/取消、普通点击单选
+    pub(crate) fn select_card(&mut self, id: &str, modifiers: &Modifiers, cx: &mut Context<Self>) {
+        let toggle = modifiers.control || modifiers.platform;
+        if modifiers.shift {
+            let list = self.filtered_tools(cx);
+            let anchor = self
+                .selection_anchor
+                .clone()
+                .unwrap_or_else(|| id.to_string());
+            let pair = (
+                list.iter().position(|tool| tool.id == anchor),
+                list.iter().position(|tool| tool.id == id),
+            );
+            match pair {
+                (Some(a), Some(b)) => {
+                    let (start, end) = if a <= b { (a, b) } else { (b, a) };
+                    self.selection = list[start..=end]
+                        .iter()
+                        .map(|tool| tool.id.clone())
+                        .collect();
+                }
+                _ => self.selection = BTreeSet::from([id.to_string()]),
+            }
+        } else if toggle {
+            if !self.selection.remove(id) {
+                self.selection.insert(id.to_string());
+            }
+            self.selection_anchor = Some(id.to_string());
+        } else {
+            self.selection.clear();
+            self.selection.insert(id.to_string());
+            self.selection_anchor = Some(id.to_string());
+        }
+        self.selected_id = Some(id.to_string());
+        cx.notify();
+    }
+
+    pub(crate) fn is_selected(&self, id: &str) -> bool {
+        self.selection.contains(id)
+    }
+
+    pub(crate) fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        self.selection.clear();
+        self.selection_anchor = None;
+        cx.notify();
+    }
+
+    /// 全选当前筛选结果
+    pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.selection = self
+            .filtered_tools(cx)
+            .iter()
+            .map(|tool| tool.id.clone())
+            .collect();
+        self.selection_anchor = self.selection.iter().next().cloned();
+        cx.notify();
+    }
+
+    /// 批量操作的目标：优先多选集合，其次键盘选中项
+    pub(crate) fn target_ids(&self) -> Vec<String> {
+        if !self.selection.is_empty() {
+            return self.selection.iter().cloned().collect();
+        }
+        self.selected_id.iter().cloned().collect()
+    }
+
+    // ---------- 批量操作 ----------
+
+    pub(crate) fn batch_launch(&mut self, cx: &mut Context<Self>) {
+        let ids = self.target_ids();
+        if ids.is_empty() {
+            return;
+        }
+        match self.repo.launch_many(&ids) {
+            Ok((count, errors)) => {
+                if count > 0 {
+                    self.toast(ToastKind::Success, format!("已启动 {count} 个工具"), cx);
+                }
+                if !errors.is_empty() {
+                    let text = format!("{} 个启动失败：{}", errors.len(), errors.join("；"));
+                    self.toast(ToastKind::Error, text, cx);
+                }
+                self.refresh(cx);
+            }
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
+    pub(crate) fn batch_favorite(&mut self, favorite: bool, cx: &mut Context<Self>) {
+        let ids = self.target_ids();
+        if ids.is_empty() {
+            return;
+        }
+        match self.repo.set_favorite_many(&ids, favorite) {
+            Ok(changed) => {
+                let verb = if favorite {
+                    "加入收藏"
+                } else {
+                    "取消收藏"
+                };
+                if changed > 0 {
+                    self.toast(
+                        ToastKind::Success,
+                        format!("已把 {changed} 个工具{verb}"),
+                        cx,
+                    );
+                } else {
+                    self.toast(ToastKind::Info, format!("这些工具都已{verb}"), cx);
+                }
+                self.refresh(cx);
+            }
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
+    // ---------- 通用输入弹窗 ----------
+
+    pub(crate) fn open_prompt(
+        &mut self,
+        kind: PromptKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = self.target_ids().len();
+        let (title, hint, placeholder, confirm, prefill) = match &kind {
+            PromptKind::RenameCategory { from } => (
+                "重命名分类",
+                "该分类下的工具会一起改用新名称".to_string(),
+                "新的分类名称",
+                "保存",
+                from.clone(),
+            ),
+            PromptKind::SetCategory => (
+                "设置分类",
+                format!("将 {count} 个工具移动到该分类，留空表示「未分类」"),
+                "分类名称，如：开发工具",
+                "应用",
+                String::new(),
+            ),
+            PromptKind::AddTags => (
+                "添加标签",
+                format!("多个标签用逗号分隔，将追加到 {count} 个工具"),
+                "如：常用, 开源",
+                "添加",
+                String::new(),
+            ),
+            PromptKind::RemoveTags => (
+                "移除标签",
+                format!("多个标签用逗号分隔，将从 {count} 个工具移除"),
+                "如：临时, 待整理",
+                "移除",
+                String::new(),
+            ),
+            PromptKind::NewCollection => (
+                "保存为集合",
+                format!("把当前选中的 {count} 个工具存成集合，之后可整组启动"),
+                "集合名称，如：日常办公",
+                "保存",
+                String::new(),
+            ),
+        };
+        let value = cx.new(|cx| TextInput::new(placeholder.to_string(), None, cx));
+        if !prefill.is_empty() {
+            value.update(cx, |input, cx| input.set_content(prefill, cx));
+        }
+        let handle = value.read(cx).handle();
+        self.prompt = Some(PromptState {
+            kind,
+            title: title.to_string(),
+            hint,
+            confirm: confirm.to_string(),
+            value,
+            error: None,
+        });
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_prompt(&mut self, cx: &mut Context<Self>) {
+        self.prompt = None;
+        cx.notify();
+    }
+
+    fn prompt_error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        if let Some(prompt) = &mut self.prompt {
+            prompt.error = Some(message.into());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn submit_prompt(&mut self, cx: &mut Context<Self>) {
+        let Some(prompt) = self.prompt.as_ref() else {
+            return;
+        };
+        let kind = prompt.kind.clone();
+        let raw = prompt.value.read(cx).content().trim().to_string();
+        let ids = self.target_ids();
+
+        match kind {
+            PromptKind::RenameCategory { from } => {
+                if raw.is_empty() {
+                    self.prompt_error("分类名称不能为空", cx);
+                    return;
+                }
+                if raw == from {
+                    self.prompt = None;
+                    cx.notify();
+                    return;
+                }
+                match self.repo.rename_category(&from, &raw) {
+                    Ok(count) => {
+                        self.prompt = None;
+                        self.category = Some(raw.clone());
+                        self.toast(
+                            ToastKind::Success,
+                            format!("已把 {count} 个工具改为「{raw}」"),
+                            cx,
+                        );
+                        self.refresh(cx);
+                    }
+                    Err(err) => self.prompt_error(err, cx),
+                }
+            }
+            PromptKind::SetCategory => {
+                let category = if raw.is_empty() {
+                    "未分类".to_string()
+                } else {
+                    raw
+                };
+                match self.repo.set_category_many(&ids, &category) {
+                    Ok(count) => {
+                        self.prompt = None;
+                        self.toast(
+                            ToastKind::Success,
+                            format!("已把 {count} 个工具归入「{category}」"),
+                            cx,
+                        );
+                        self.refresh(cx);
+                    }
+                    Err(err) => self.prompt_error(err, cx),
+                }
+            }
+            PromptKind::AddTags => {
+                let tags = parse_tags(&raw);
+                if tags.is_empty() {
+                    self.prompt_error("请至少填写一个标签", cx);
+                    return;
+                }
+                match self.repo.add_tags_many(&ids, &tags) {
+                    Ok(count) => {
+                        self.prompt = None;
+                        self.toast(
+                            ToastKind::Success,
+                            format!("已为 {count} 个工具添加 {} 个标签", tags.len()),
+                            cx,
+                        );
+                        self.refresh(cx);
+                    }
+                    Err(err) => self.prompt_error(err, cx),
+                }
+            }
+            PromptKind::RemoveTags => {
+                let tags = parse_tags(&raw);
+                if tags.is_empty() {
+                    self.prompt_error("请至少填写一个标签", cx);
+                    return;
+                }
+                match self.repo.remove_tags_many(&ids, &tags) {
+                    Ok(count) => {
+                        self.prompt = None;
+                        if let Some(filter) = &self.tag_filter {
+                            if tags.iter().any(|tag| tag == filter) {
+                                self.tag_filter = None;
+                            }
+                        }
+                        self.toast(
+                            ToastKind::Success,
+                            format!("已从 {count} 个工具移除标签"),
+                            cx,
+                        );
+                        self.refresh(cx);
+                    }
+                    Err(err) => self.prompt_error(err, cx),
+                }
+            }
+            PromptKind::NewCollection => {
+                if raw.is_empty() {
+                    self.prompt_error("集合名称不能为空", cx);
+                    return;
+                }
+                if ids.is_empty() {
+                    self.prompt_error("请先选中要加入集合的工具", cx);
+                    return;
+                }
+                let collection = settings::ToolCollection {
+                    id: format!("col-{}", crate::store::now_ms()),
+                    name: raw.clone(),
+                    tool_ids: ids.clone(),
+                };
+                let result = settings::update(&**cx, move |settings| {
+                    settings.collections.push(collection);
+                });
+                match result {
+                    Ok(_) => {
+                        self.prompt = None;
+                        self.toast(
+                            ToastKind::Success,
+                            format!("已把 {} 个工具存成集合「{raw}」", ids.len()),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                    Err(err) => self.prompt_error(err, cx),
+                }
+            }
+        }
+    }
+
+    // ---------- 分类管理 ----------
+
+    pub(crate) fn toggle_category_panel(&mut self, cx: &mut Context<Self>) {
+        self.category_panel = !self.category_panel;
+        cx.notify();
+    }
+
+    pub(crate) fn delete_category(&mut self, name: &str, cx: &mut Context<Self>) {
+        match self.repo.delete_category(name) {
+            Ok(count) => {
+                if self.category.as_deref() == Some(name) {
+                    self.category = None;
+                }
+                self.toast(
+                    ToastKind::Success,
+                    format!("已删除分类「{name}」，{count} 个工具移到未分类"),
+                    cx,
+                );
+                self.refresh(cx);
+            }
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
+    // ---------- 自定义集合 ----------
+
+    pub(crate) fn collections(&self, cx: &Context<Self>) -> Vec<settings::ToolCollection> {
+        settings::snapshot(&**cx).collections
+    }
+
+    /// 按集合筛选（再次点击同一个集合则取消）
+    pub(crate) fn apply_collection(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.collection = if self.collection.as_deref() == Some(id) {
+            None
+        } else {
+            Some(id.to_string())
+        };
+        cx.notify();
+    }
+
+    pub(crate) fn delete_collection(&mut self, id: &str, cx: &mut Context<Self>) {
+        let name = self
+            .collections(cx)
+            .into_iter()
+            .find(|collection| collection.id == id)
+            .map(|collection| collection.name)
+            .unwrap_or_default();
+        match settings::update(&**cx, |settings| {
+            settings.collections.retain(|collection| collection.id != id)
+        }) {
+            Ok(_) => {
+                if self.collection.as_deref() == Some(id) {
+                    self.collection = None;
+                }
+                self.toast(ToastKind::Success, format!("已删除集合「{name}」"), cx);
+            }
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
+    /// 一键整组启动集合里的工具
+    pub(crate) fn launch_collection(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(collection) = self
+            .collections(cx)
+            .into_iter()
+            .find(|collection| collection.id == id)
+        else {
+            return;
+        };
+        if collection.tool_ids.is_empty() {
+            self.toast(ToastKind::Info, "这个集合里还没有工具", cx);
+            return;
+        }
+        match self.repo.launch_many(&collection.tool_ids) {
+            Ok((count, errors)) => {
+                if count > 0 {
+                    self.toast(
+                        ToastKind::Success,
+                        format!("已启动集合「{}」中的 {count} 个工具", collection.name),
+                        cx,
+                    );
+                }
+                if !errors.is_empty() {
+                    let text = format!("{} 个启动失败：{}", errors.len(), errors.join("；"));
+                    self.toast(ToastKind::Error, text, cx);
+                }
+                self.refresh(cx);
+            }
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
     // ---------- 启动模板编辑 ----------
 
     pub(crate) fn add_profile(&mut self, cx: &mut Context<Self>) {
@@ -620,7 +1131,7 @@ impl ToolboxApp {
         cx: &mut Context<Self>,
     ) {
         // 弹窗打开时按键交给弹窗自己处理
-        if self.form.is_some() || self.confirm.is_some() {
+        if self.form.is_some() || self.confirm.is_some() || self.prompt.is_some() {
             return;
         }
         let keystroke = &event.keystroke;
@@ -648,10 +1159,16 @@ impl ToolboxApp {
                     cx.notify();
                     return;
                 }
+                if self.category_panel {
+                    self.category_panel = false;
+                    cx.notify();
+                    return;
+                }
                 if !self.search.read(cx).content().is_empty() {
                     self.search.update(cx, |input, cx| input.clear(cx));
                 }
                 self.selected_id = None;
+                self.selection.clear();
                 cx.notify();
             }
             _ => {}
@@ -832,12 +1349,35 @@ impl ToolboxApp {
 
     pub(crate) fn filtered_tools(&self, cx: &Context<Self>) -> Vec<PortableTool> {
         let query = self.search.read(&**cx).content().trim().to_lowercase();
+        // 集合里的工具 id，未选集合时为 None
+        let collection_ids: Option<Vec<String>> = self
+            .collection
+            .as_deref()
+            .and_then(|id| self.collections(cx).into_iter().find(|c| c.id == id))
+            .map(|collection| collection.tool_ids);
+
         let mut list: Vec<PortableTool> = self
             .tools
             .iter()
             .filter(|tool| {
                 if let Some(category) = &self.category {
                     if &tool.category != category {
+                        return false;
+                    }
+                }
+                if self.only_favorite && !tool.favorite {
+                    return false;
+                }
+                if self.only_missing && tool.exists {
+                    return false;
+                }
+                if let Some(tag) = &self.tag_filter {
+                    if !tool.tags.iter().any(|item| item == tag) {
+                        return false;
+                    }
+                }
+                if let Some(ids) = &collection_ids {
+                    if !ids.iter().any(|id| id == &tool.id) {
                         return false;
                     }
                 }
@@ -860,8 +1400,26 @@ impl ToolboxApp {
             SortKey::Name => list.sort_by(|a, b| a.name.cmp(&b.name)),
             SortKey::Launches => list.sort_by(|a, b| b.launch_count.cmp(&a.launch_count)),
             SortKey::Recent => list.sort_by(|a, b| b.last_launched_at.cmp(&a.last_launched_at)),
+            SortKey::Size => list.sort_by(|a, b| {
+                b.size_mb
+                    .partial_cmp(&a.size_mb)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }),
             SortKey::Created => list.sort_by(|a, b| b.created_at.cmp(&a.created_at)),
         }
+        list
+    }
+
+    /// 全部标签及使用次数，用于标签筛选条
+    pub(crate) fn tags(&self) -> Vec<(String, usize)> {
+        let mut map: HashMap<String, usize> = HashMap::new();
+        for tool in &self.tools {
+            for tag in &tool.tags {
+                *map.entry(tag.clone()).or_insert(0) += 1;
+            }
+        }
+        let mut list: Vec<(String, usize)> = map.into_iter().collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         list
     }
 
@@ -1135,6 +1693,10 @@ impl Render for ToolboxApp {
             .menu
             .as_ref()
             .map(|_| self.render_tool_menu(window, cx));
+        let category_panel = self
+            .category_panel
+            .then(|| self.render_category_panel(window, cx));
+        let prompt_modal = self.prompt.as_ref().map(|_| self.render_prompt_modal(cx));
 
         div()
             .id("app-root")
@@ -1165,6 +1727,8 @@ impl Render for ToolboxApp {
             )
             .children(form_modal)
             .children(confirm_modal)
+            .children(category_panel)
+            .children(prompt_modal)
             .children(tool_menu)
             .child(self.render_toasts(cx))
     }

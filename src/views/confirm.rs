@@ -11,8 +11,8 @@ impl ToolboxApp {
             return div().into_any_element();
         };
         let message = format!(
-            "确定要删除「{}」吗？此操作只会移除记录，不会删除磁盘上的文件。",
-            target.name
+            "确定要删除{}吗？此操作只会移除记录，不会删除磁盘上的文件。",
+            target.label
         );
 
         let head = div()
