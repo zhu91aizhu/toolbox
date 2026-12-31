@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, Rgba, div, px, rgb, rgba};
+use gpui::{Context, Div, Rgba, div, rgba};
 
 use crate::app::ToolboxApp;
 use crate::format::{format_number, format_size, relative_time};
@@ -8,27 +8,27 @@ use crate::ui::{self, Tone, eid};
 
 fn header_cell(text: &str, width: Option<f32>) -> Div {
     let cell = div()
-        .text_size(px(11.5))
+        .text_size(theme::dpx(11.5))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(theme::text3())
         .whitespace_nowrap();
     let cell = match width {
-        Some(width) => cell.flex_none().w(px(width)),
-        None => cell.flex_1().min_w(px(120.)),
+        Some(width) => cell.flex_none().w(theme::dpx(width)),
+        None => cell.flex_1().min_w(theme::dpx(120.)),
     };
     cell.child(text.to_string())
 }
 
 fn body_cell(text: String, width: Option<f32>, color: Rgba, bold: bool) -> Div {
     let cell = div()
-        .text_size(px(12.5))
+        .text_size(theme::dpx(12.5))
         .text_color(color)
         .whitespace_nowrap()
         .overflow_hidden()
         .text_ellipsis();
     let cell = match width {
-        Some(width) => cell.flex_none().w(px(width)),
-        None => cell.flex_1().min_w(px(120.)),
+        Some(width) => cell.flex_none().w(theme::dpx(width)),
+        None => cell.flex_1().min_w(theme::dpx(120.)),
     };
     let cell = if bold {
         cell.font_weight(gpui::FontWeight::SEMIBOLD)
@@ -41,7 +41,7 @@ fn body_cell(text: String, width: Option<f32>, color: Rgba, bold: bool) -> Div {
 impl ToolboxApp {
     pub(crate) fn render_stats_page(&self, _cx: &mut Context<Self>) -> Div {
         let Some(stats) = self.stats.clone() else {
-            return div().p(px(40.)).child(ui::muted("正在加载数据…"));
+            return div().p(theme::dpx(40.)).child(ui::muted("正在加载数据…"));
         };
 
         let average = if stats.total_tools > 0 {
@@ -60,8 +60,8 @@ impl ToolboxApp {
         let mut page = div().flex().flex_col().w_full().child(
             div()
                 .flex()
-                .gap(px(16.))
-                .mb(px(22.))
+                .gap(theme::dpx(16.))
+                .mb(theme::dpx(22.))
                 .child(ui::stat_card(
                     "⚡",
                     "累计启动",
@@ -88,7 +88,7 @@ impl ToolboxApp {
                 )),
         );
 
-        let mut ranking = ui::panel().flex_1().min_w(px(0.)).child(ui::panel_title(
+        let mut ranking = ui::panel().flex_1().min_w(theme::dpx(0.)).child(ui::panel_title(
             "⚡",
             "启动次数排行",
             Some(format!("Top {}", stats.top_tools.len())),
@@ -105,24 +105,24 @@ impl ToolboxApp {
                 let rank_bg = if index == 0 {
                     rgba(0xfbbf242e)
                 } else {
-                    rgba(0xffffff10)
+                    theme::overlay(0x10)
                 };
                 let name = div()
                     .flex()
                     .items_center()
-                    .gap(px(9.))
+                    .gap(theme::dpx(9.))
                     .child(
                         div()
                             .flex_none()
-                            .w(px(24.))
-                            .h(px(24.))
-                            .rounded(px(8.))
+                            .w(theme::dpx(24.))
+                            .h(theme::dpx(24.))
+                            .rounded(theme::dpx(8.))
                             .flex()
                             .items_center()
                             .justify_center()
                             .bg(rank_bg)
                             .text_color(rank_color)
-                            .text_size(px(11.5))
+                            .text_size(theme::dpx(11.5))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child((index + 1).to_string()),
                     )
@@ -148,7 +148,7 @@ impl ToolboxApp {
             }
         }
 
-        let mut composition = ui::panel().flex_1().min_w(px(0.)).child(ui::panel_title(
+        let mut composition = ui::panel().flex_1().min_w(theme::dpx(0.)).child(ui::panel_title(
             "📈",
             "分类构成",
             Some("按数量占比".to_string()),
@@ -175,8 +175,8 @@ impl ToolboxApp {
         page = page.child(
             div()
                 .flex()
-                .gap(px(16.))
-                .mb(px(22.))
+                .gap(theme::dpx(16.))
+                .mb(theme::dpx(22.))
                 .child(ranking)
                 .child(composition),
         );
@@ -190,8 +190,8 @@ impl ToolboxApp {
             div()
                 .flex()
                 .items_center()
-                .gap(px(12.))
-                .pb(px(8.))
+                .gap(theme::dpx(12.))
+                .pb(theme::dpx(8.))
                 .border_b_1()
                 .border_color(theme::border())
                 .child(header_cell("名称", None))
@@ -214,11 +214,11 @@ impl ToolboxApp {
                     .id(eid("row", &tool.id))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .py(px(9.))
+                    .gap(theme::dpx(12.))
+                    .py(theme::dpx(9.))
                     .border_b_1()
-                    .border_color(rgba(0xffffff0d))
-                    .hover(|style| style.bg(rgba(0xffffff08)))
+                    .border_color(theme::overlay(0x0d))
+                    .hover(|style| style.bg(theme::overlay(0x08)))
                     .child(body_cell(
                         format!(
                             "{} {}",
@@ -273,7 +273,7 @@ impl ToolboxApp {
                         theme::text3(),
                         false,
                     ))
-                    .child(div().flex_none().w(px(64.)).child(status)),
+                    .child(div().flex_none().w(theme::dpx(64.)).child(status)),
             );
         }
 

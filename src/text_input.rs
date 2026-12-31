@@ -6,8 +6,7 @@ use gpui::{
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, Font, GlobalElementId,
     Hsla, IntoElement, KeyBinding, LayoutId, LineLayout, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ShapedLine, SharedString, Style,
-    Styled, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
-    px, relative, rgba, size,
+    Styled, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -378,7 +377,7 @@ impl TextInput {
                 len: marked_range.end - marked_range.start,
                 underline: Some(UnderlineStyle {
                     color: Some(color),
-                    thickness: px(1.0),
+                    thickness: theme::dpx(1.0),
                     wavy: false,
                 }),
                 ..run.clone()
@@ -523,7 +522,7 @@ impl EntityInputHandler for TextInput {
         if self.content.is_empty() {
             return Some(Bounds::new(
                 bounds.origin,
-                size(px(0.), bounds.size.height),
+                size(theme::dpx(0.), bounds.size.height),
             ));
         }
         let InputLine { shaped, font } = self.last_layout.as_ref()?;
@@ -647,7 +646,7 @@ impl Element for TextElement {
                 Some(fill(
                     Bounds::new(
                         point(bounds.left() + cursor_pos, bounds.top()),
-                        size(px(2.), bounds.bottom() - bounds.top()),
+                        size(theme::dpx(2.), bounds.bottom() - bounds.top()),
                     ),
                     theme::accent(),
                 )),
@@ -665,7 +664,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    rgba(0x6366f14d),
+                    theme::accent_alpha(0x4d),
                 )),
                 None,
             )
@@ -727,23 +726,23 @@ impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus_handle.is_focused(window);
         let border_color = if focused {
-            rgba(0x6366f199)
+            theme::accent_alpha(0x99)
         } else {
             theme::border()
         };
         let mut container = div()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .h(px(38.))
+            .gap(theme::dpx(8.))
+            .h(theme::dpx(38.))
             .w_full()
-            .px(px(12.))
-            .rounded(px(10.))
+            .px(theme::dpx(12.))
+            .rounded(theme::dpx(10.))
             .border_1()
             .border_color(border_color)
-            .bg(rgba(0xffffff0a))
-            .text_size(px(13.))
-            .line_height(px(20.))
+            .bg(theme::overlay(0x0a))
+            .text_size(theme::dpx(13.))
+            .line_height(theme::dpx(20.))
             .text_color(theme::text())
             .font_family(theme::FONT_FAMILY)
             .key_context("TextInput")
@@ -770,7 +769,7 @@ impl Render for TextInput {
             container = container.child(
                 div()
                     .flex_none()
-                    .text_size(px(13.))
+                    .text_size(theme::dpx(13.))
                     .text_color(theme::text3())
                     .child(leading),
             );
@@ -779,7 +778,7 @@ impl Render for TextInput {
         container.child(
             div()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(theme::dpx(0.))
                 .overflow_hidden()
                 .child(TextElement { input: cx.entity() }),
         )

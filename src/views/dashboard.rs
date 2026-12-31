@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, div, px, rgb, rgba};
+use gpui::{Context, Div, div, rgba};
 
 use crate::app::{PageId, ToolboxApp};
 use crate::format::{format_number, format_size, relative_time};
@@ -14,21 +14,21 @@ fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoEle
         .id(eid("recent", &tool.id))
         .flex()
         .items_center()
-        .gap(px(13.))
-        .px(px(12.))
-        .py(px(11.))
-        .rounded(px(10.))
-        .hover(|style| style.bg(rgba(0xffffff0d)))
+        .gap(theme::dpx(13.))
+        .px(theme::dpx(12.))
+        .py(theme::dpx(11.))
+        .rounded(theme::dpx(10.))
+        .hover(|style| style.bg(theme::overlay(0x0d)))
         .child(ui::tool_icon(tool, 40., 18., 11.))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(theme::dpx(0.))
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(theme::dpx(13.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .whitespace_nowrap()
                         .overflow_hidden()
@@ -37,7 +37,7 @@ fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoEle
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(theme::dpx(11.5))
                         .text_color(theme::text3())
                         .whitespace_nowrap()
                         .overflow_hidden()
@@ -63,7 +63,7 @@ fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoEle
 impl ToolboxApp {
     pub(crate) fn render_dashboard(&self, cx: &mut Context<Self>) -> Div {
         let Some(stats) = self.stats.clone() else {
-            return div().p(px(40.)).child(ui::muted("正在加载数据…"));
+            return div().p(theme::dpx(40.)).child(ui::muted("正在加载数据…"));
         };
 
         let mut page = div().flex().flex_col().w_full();
@@ -71,8 +71,8 @@ impl ToolboxApp {
         page = page.child(
             div()
                 .flex()
-                .gap(px(16.))
-                .mb(px(22.))
+                .gap(theme::dpx(16.))
+                .mb(theme::dpx(22.))
                 .child(ui::stat_card(
                     "📦",
                     "工具总数",
@@ -104,16 +104,16 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .px(px(18.))
-                    .py(px(13.))
-                    .mb(px(20.))
-                    .rounded(px(10.))
+                    .gap(theme::dpx(12.))
+                    .px(theme::dpx(18.))
+                    .py(theme::dpx(13.))
+                    .mb(theme::dpx(20.))
+                    .rounded(theme::dpx(10.))
                     .bg(rgba(0xfbbf2414))
                     .border_1()
                     .border_color(rgba(0xfbbf2440))
-                    .text_size(px(13.))
-                    .text_color(rgb(0xfcd34d))
+                    .text_size(theme::dpx(13.))
+                    .text_color(theme::warning_text())
                     .child("⚠".to_string())
                     .child(format!(
                         "有 {} 个工具的可执行文件已丢失或被移动，点击查看详情。",
@@ -157,13 +157,13 @@ impl ToolboxApp {
         let mut recent_panel =
             ui::panel()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(theme::dpx(0.))
                 .child(ui::panel_title("🕒", "最近使用", None));
         recent_panel = recent_panel.child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(theme::dpx(8.))
                 .child(div().flex_1())
                 .child(
                     ui::btn_sm(ui::btn_ghost(eid("recent", "all"), "查看全部")).on_click(
@@ -183,7 +183,7 @@ impl ToolboxApp {
             }
         }
 
-        let mut category_panel = ui::panel().flex_1().min_w(px(0.)).child(ui::panel_title(
+        let mut category_panel = ui::panel().flex_1().min_w(theme::dpx(0.)).child(ui::panel_title(
             "📦",
             "分类分布",
             Some(format!("共 {} 个分类", stats.category_stats.len())),
@@ -201,8 +201,8 @@ impl ToolboxApp {
         page = page.child(
             div()
                 .flex()
-                .gap(px(16.))
-                .mb(px(16.))
+                .gap(theme::dpx(16.))
+                .mb(theme::dpx(16.))
                 .child(recent_panel)
                 .child(category_panel),
         );
@@ -225,32 +225,32 @@ impl ToolboxApp {
                 let mut row = div()
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .py(px(8.))
+                    .gap(theme::dpx(12.))
+                    .py(theme::dpx(8.))
                     .border_b_1()
-                    .border_color(rgba(0xffffff0d))
+                    .border_color(theme::overlay(0x0d))
                     .child(
                         div()
                             .flex_none()
-                            .w(px(8.))
-                            .h(px(8.))
-                            .rounded(px(999.))
+                            .w(theme::dpx(8.))
+                            .h(theme::dpx(8.))
+                            .rounded(theme::dpx(999.))
                             .bg(theme::accent()),
                     )
                     .child(
                         div()
                             .flex_none()
-                            .w(px(150.))
+                            .w(theme::dpx(150.))
                             .font_family(theme::MONO_FAMILY)
-                            .text_size(px(11.))
+                            .text_size(theme::dpx(11.))
                             .text_color(theme::text3())
                             .child(crate::format::date_time(Some(record.stamp_ms))),
                     )
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(0.))
-                            .text_size(px(13.))
+                            .min_w(theme::dpx(0.))
+                            .text_size(theme::dpx(13.))
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
@@ -259,8 +259,8 @@ impl ToolboxApp {
                 if let Some(profile) = &record.profile {
                     row = row.child(ui::badge(
                         format!("模板·{profile}"),
-                        rgb(0xa5b4fc),
-                        rgba(0x6366f129),
+                        theme::accent_text(),
+                        theme::accent_alpha(0x29),
                     ));
                 }
                 timeline = timeline.child(row);

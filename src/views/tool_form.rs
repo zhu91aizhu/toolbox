@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, KeyDownEvent, div, px, rgba};
+use gpui::{AnyElement, Context, Div, Entity, KeyDownEvent, div, rgba};
 
 use crate::app::{ProfileFormState, ToolboxApp};
 use crate::text_input::TextInput;
@@ -16,8 +16,8 @@ fn field(label: &str, required: bool, input: Entity<TextInput>) -> Div {
         .flex()
         .flex_col()
         .flex_1()
-        .min_w(px(0.))
-        .gap(px(7.))
+        .min_w(theme::dpx(0.))
+        .gap(theme::dpx(7.))
         .child(ui::field_label(label, required))
         .child(input)
 }
@@ -28,18 +28,18 @@ fn profile_row(index: usize, profile: &ProfileFormState, cx: &mut Context<Toolbo
     div()
         .flex()
         .flex_col()
-        .gap(px(8.))
-        .p(px(10.))
-        .rounded(px(10.))
+        .gap(theme::dpx(8.))
+        .p(theme::dpx(10.))
+        .rounded(theme::dpx(10.))
         .border_1()
         .border_color(theme::border())
-        .bg(rgba(0xffffff08))
+        .bg(theme::overlay(0x08))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .child(div().flex_1().min_w(px(0.)).child(profile.name.clone()))
+                .gap(theme::dpx(8.))
+                .child(div().flex_1().min_w(theme::dpx(0.)).child(profile.name.clone()))
                 .child(
                     ui::icon_btn_danger(eid("profile-del", &key), "✕").on_click(
                         cx.listener(move |this, _, _, cx| this.remove_profile(index, cx)),
@@ -49,12 +49,12 @@ fn profile_row(index: usize, profile: &ProfileFormState, cx: &mut Context<Toolbo
         .child(
             div()
                 .flex()
-                .gap(px(8.))
-                .child(div().flex_1().min_w(px(0.)).child(profile.args.clone()))
+                .gap(theme::dpx(8.))
+                .child(div().flex_1().min_w(theme::dpx(0.)).child(profile.args.clone()))
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(0.))
+                        .min_w(theme::dpx(0.))
                         .child(profile.working_dir.clone()),
                 ),
         )
@@ -62,39 +62,39 @@ fn profile_row(index: usize, profile: &ProfileFormState, cx: &mut Context<Toolbo
 
 fn error_box(message: String) -> Div {
     div()
-        .px(px(12.))
-        .py(px(9.))
-        .rounded(px(8.))
+        .px(theme::dpx(12.))
+        .py(theme::dpx(9.))
+        .rounded(theme::dpx(8.))
         .bg(rgba(0xf871711a))
         .border_1()
         .border_color(rgba(0xf8717140))
         .text_color(theme::danger())
-        .text_size(px(12.))
+        .text_size(theme::dpx(12.))
         .child(message)
 }
 
 fn icon_picker(selected: &str, cx: &mut Context<ToolboxApp>) -> Div {
-    let mut row = div().flex().flex_wrap().gap(px(7.));
+    let mut row = div().flex().flex_wrap().gap(theme::dpx(7.));
     for emoji in ICON_PRESETS {
         let active = selected == emoji;
         row = row.child(
             div()
                 .id(eid("icon", emoji))
                 .flex_none()
-                .w(px(34.))
-                .h(px(34.))
-                .rounded(px(9.))
+                .w(theme::dpx(34.))
+                .h(theme::dpx(34.))
+                .rounded(theme::dpx(9.))
                 .border_1()
                 .border_color(if active {
-                    rgba(0x6366f1b3)
+                    theme::accent_alpha(0xb3)
                 } else {
                     theme::border()
                 })
-                .when(active, |element| element.bg(rgba(0x6366f12e)))
+                .when(active, |element| element.bg(theme::accent_alpha(0x2e)))
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(16.))
+                .text_size(theme::dpx(16.))
                 .cursor_pointer()
                 .hover(|style| style.border_color(theme::border_strong()))
                 .child(emoji.to_string())
@@ -119,15 +119,15 @@ impl ToolboxApp {
         let head = div()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(24.))
-            .pt(px(20.))
-            .pb(px(16.))
+            .gap(theme::dpx(12.))
+            .px(theme::dpx(24.))
+            .pt(theme::dpx(20.))
+            .pb(theme::dpx(16.))
             .border_b_1()
             .border_color(theme::border())
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(theme::dpx(16.))
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(if editing {
                         "编辑工具".to_string()
@@ -145,16 +145,16 @@ impl ToolboxApp {
             .id("form-body")
             .flex()
             .flex_col()
-            .gap(px(15.))
-            .p(px(24.))
+            .gap(theme::dpx(15.))
+            .p(theme::dpx(24.))
             .flex_1()
-            .min_h(px(0.))
+            .min_h(theme::dpx(0.))
             .overflow_y_scroll()
             .children(form.error.clone().map(error_box))
             .child(
                 div()
                     .flex()
-                    .gap(px(15.))
+                    .gap(theme::dpx(15.))
                     .child(field("工具名称", true, form.name.clone()))
                     .child(field("别名（可选）", false, form.alias.clone()))
                     .child(field("分类", false, form.category.clone())),
@@ -163,14 +163,14 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(7.))
+                    .gap(theme::dpx(7.))
                     .child(ui::field_label("可执行文件路径", true))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .child(div().flex_1().min_w(px(0.)).child(form.exe_path.clone()))
+                            .gap(theme::dpx(8.))
+                            .child(div().flex_1().min_w(theme::dpx(0.)).child(form.exe_path.clone()))
                             .child(
                                 ui::btn_ghost(eid("form", "browse"), "📁 浏览").on_click(
                                     cx.listener(|this, _, _, cx| this.pick_executable(cx)),
@@ -181,25 +181,25 @@ impl ToolboxApp {
             .child(
                 div()
                     .flex()
-                    .gap(px(15.))
+                    .gap(theme::dpx(15.))
                     .child(field("启动参数（可选）", false, form.args.clone()))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
-                            .min_w(px(0.))
-                            .gap(px(7.))
+                            .min_w(theme::dpx(0.))
+                            .gap(theme::dpx(7.))
                             .child(ui::field_label("工作目录（可选）", false))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(8.))
+                                    .gap(theme::dpx(8.))
                                     .child(
                                         div()
                                             .flex_1()
-                                            .min_w(px(0.))
+                                            .min_w(theme::dpx(0.))
                                             .child(form.working_dir.clone()),
                                     )
                                     .child(ui::btn_ghost(eid("form", "workdir"), "📁").on_click(
@@ -211,7 +211,7 @@ impl ToolboxApp {
             .child(
                 div()
                     .flex()
-                    .gap(px(15.))
+                    .gap(theme::dpx(15.))
                     .child(field("版本", false, form.version.clone()))
                     .child(field("标签（逗号分隔）", false, form.tags.clone())),
             )
@@ -219,12 +219,12 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(9.))
+                    .gap(theme::dpx(9.))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(theme::dpx(8.))
                             .child(ui::field_label("启动模板（可选）", false))
                             .child(ui::muted("每套模板可带不同参数与工作目录"))
                             .child(div().flex_1())
@@ -244,7 +244,7 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(7.))
+                    .gap(theme::dpx(7.))
                     .child(ui::field_label("图标", false))
                     .child(icon_picker(&form.icon, cx)),
             )
@@ -278,9 +278,9 @@ impl ToolboxApp {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(10.))
-            .px(px(24.))
-            .py(px(18.))
+            .gap(theme::dpx(10.))
+            .px(theme::dpx(24.))
+            .py(theme::dpx(18.))
             .border_t_1()
             .border_color(theme::border())
             .child(
@@ -302,8 +302,8 @@ impl ToolboxApp {
         div()
             .id("form-overlay")
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
+            .top(theme::dpx(0.))
+            .left(theme::dpx(0.))
             .size_full()
             .bg(rgba(0x05080ead))
             .flex()
@@ -322,9 +322,9 @@ impl ToolboxApp {
                     .id("form-card")
                     .flex()
                     .flex_col()
-                    .w(px(580.))
-                    .max_h(px(700.))
-                    .rounded(px(18.))
+                    .w(theme::dpx(580.))
+                    .max_h(theme::dpx(700.))
+                    .rounded(theme::dpx(18.))
                     .bg(theme::modal_bg())
                     .border_1()
                     .border_color(theme::border_strong())

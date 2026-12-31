@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, div, px, rgba};
+use gpui::{Context, Div, div};
 
 use crate::app::{PromptKind, SortKey, ToolboxApp, ViewMode};
 use crate::theme;
@@ -43,7 +43,7 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(px(16.))
+                    .gap(theme::dpx(16.))
                     .children(list.iter().map(|tool| {
                         let selected = self.is_selected(&tool.id)
                             || self.selected_id.as_deref() == Some(tool.id.as_str());
@@ -57,7 +57,7 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(theme::dpx(8.))
                     .children(list.iter().map(|tool| {
                         let selected = self.is_selected(&tool.id)
                             || self.selected_id.as_deref() == Some(tool.id.as_str());
@@ -77,9 +77,9 @@ impl ToolboxApp {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(8.))
-            .mb(px(12.))
-            .child(div().w(px(260.)).child(self.search.clone()))
+            .gap(theme::dpx(8.))
+            .mb(theme::dpx(12.))
+            .child(div().w(theme::dpx(260.)).child(self.search.clone()))
             .child(ui::muted("排序"))
             .children(SortKey::all().into_iter().map(|sort| {
                 let active = self.sort == sort;
@@ -121,7 +121,7 @@ impl ToolboxApp {
             .flex()
             .items_center()
             .flex_wrap()
-            .gap(px(8.))
+            .gap(theme::dpx(8.))
             .child(ui::muted("分类"))
             .child(
                 ui::chip(
@@ -158,7 +158,7 @@ impl ToolboxApp {
             );
         }
 
-        let mut bar = div().flex().flex_col().gap(px(10.)).mb(px(14.));
+        let mut bar = div().flex().flex_col().gap(theme::dpx(10.)).mb(theme::dpx(14.));
         if !self.tools.is_empty() {
             bar = bar.child(cat_row);
         }
@@ -168,7 +168,7 @@ impl ToolboxApp {
                 .flex()
                 .items_center()
                 .flex_wrap()
-                .gap(px(8.))
+                .gap(theme::dpx(8.))
                 .child(ui::muted("标签"));
             for (tag, count) in tags {
                 let active = self.tag_filter.as_deref() == Some(tag.as_str());
@@ -195,7 +195,7 @@ impl ToolboxApp {
             .flex()
             .items_center()
             .flex_wrap()
-            .gap(px(8.))
+            .gap(theme::dpx(8.))
             .child(ui::muted("筛选"))
             .child(
                 ui::chip(
@@ -253,7 +253,7 @@ impl ToolboxApp {
                 .flex()
                 .items_center()
                 .flex_wrap()
-                .gap(px(8.))
+                .gap(theme::dpx(8.))
                 .child(ui::muted("集合"));
             for collection in collections {
                 let active = self.collection.as_deref() == Some(collection.id.as_str());
@@ -264,7 +264,7 @@ impl ToolboxApp {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(2.))
+                        .gap(theme::dpx(2.))
                         .child(
                             ui::chip(
                                 eid("collection", &collection.id),
@@ -279,14 +279,14 @@ impl ToolboxApp {
                         )
                         .child(
                             ui::icon_btn(eid("collection-launch", &collection.id), "▶")
-                                .text_size(px(11.))
+                                .text_size(theme::dpx(11.))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.launch_collection(&launch_id, cx);
                                 })),
                         )
                         .child(
                             ui::icon_btn_danger(eid("collection-del", &collection.id), "✕")
-                                .text_size(px(11.))
+                                .text_size(theme::dpx(11.))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.delete_collection(&delete_id, cx);
                                 })),
@@ -305,18 +305,18 @@ impl ToolboxApp {
             .flex()
             .items_center()
             .flex_wrap()
-            .gap(px(8.))
-            .mb(px(14.))
-            .px(px(12.))
-            .py(px(9.))
-            .rounded(px(12.))
+            .gap(theme::dpx(8.))
+            .mb(theme::dpx(14.))
+            .px(theme::dpx(12.))
+            .py(theme::dpx(9.))
+            .rounded(theme::dpx(12.))
             .border_1()
-            .border_color(rgba(0x6366f166))
-            .bg(rgba(0x6366f11f))
+            .border_color(theme::accent_alpha(0x66))
+            .bg(theme::accent_alpha(0x1f))
             .child(ui::badge(
                 format!("已选 {} 项", self.selection.len()),
                 theme::accent_text(),
-                rgba(0x6366f13d),
+                theme::accent_alpha(0x3d),
             ))
             .child(
                 ui::btn_sm(ui::btn_primary(eid("batch", "launch"), "▶ 批量启动")).on_click(

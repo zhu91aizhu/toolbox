@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, KeyDownEvent, div, px, rgba};
+use gpui::{AnyElement, Context, KeyDownEvent, div, rgba};
 
 use crate::app::{ConfirmKind, ToolboxApp};
 use crate::theme;
@@ -30,29 +30,29 @@ impl ToolboxApp {
         let head = div()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(24.))
-            .pt(px(20.))
-            .pb(px(16.))
+            .gap(theme::dpx(12.))
+            .px(theme::dpx(24.))
+            .pt(theme::dpx(20.))
+            .pb(theme::dpx(16.))
             .border_b_1()
             .border_color(theme::border())
             .child(
                 div()
                     .flex_none()
-                    .w(px(38.))
-                    .h(px(38.))
-                    .rounded(px(10.))
+                    .w(theme::dpx(38.))
+                    .h(theme::dpx(38.))
+                    .rounded(theme::dpx(10.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .bg(rgba(0xfbbf2424))
                     .text_color(theme::warning())
-                    .text_size(px(18.))
+                    .text_size(theme::dpx(18.))
                     .child("⚠"),
             )
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(theme::dpx(16.))
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(title),
             )
@@ -70,9 +70,9 @@ impl ToolboxApp {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(10.))
-            .px(px(24.))
-            .py(px(18.))
+            .gap(theme::dpx(10.))
+            .px(theme::dpx(24.))
+            .py(theme::dpx(18.))
             .border_t_1()
             .border_color(theme::border())
             .child(
@@ -91,8 +91,8 @@ impl ToolboxApp {
         div()
             .id("confirm-overlay")
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
+            .top(theme::dpx(0.))
+            .left(theme::dpx(0.))
             .size_full()
             .bg(rgba(0x05080ead))
             .flex()
@@ -110,8 +110,8 @@ impl ToolboxApp {
                     .id("confirm-card")
                     .flex()
                     .flex_col()
-                    .w(px(420.))
-                    .rounded(px(18.))
+                    .w(theme::dpx(420.))
+                    .rounded(theme::dpx(18.))
                     .bg(theme::modal_bg())
                     .border_1()
                     .border_color(theme::border_strong())
@@ -119,9 +119,9 @@ impl ToolboxApp {
                     .child(head)
                     .child(
                         div()
-                            .px(px(24.))
-                            .py(px(20.))
-                            .text_size(px(13.))
+                            .px(theme::dpx(24.))
+                            .py(theme::dpx(20.))
+                            .text_size(theme::dpx(13.))
                             .text_color(theme::text2())
                             .child(message),
                     )

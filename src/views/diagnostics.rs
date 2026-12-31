@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, div, px, rgba};
+use gpui::{Context, Div, div, rgba};
 
 use crate::app::{ToolboxApp, ToastKind};
 use crate::format::format_number;
@@ -11,24 +11,24 @@ fn info_row(label: &str, value: String) -> Div {
     div()
         .flex()
         .items_start()
-        .gap(px(12.))
-        .py(px(7.))
+        .gap(theme::dpx(12.))
+        .py(theme::dpx(7.))
         .border_b_1()
-        .border_color(rgba(0xffffff0d))
+        .border_color(theme::overlay(0x0d))
         .child(
             div()
                 .flex_none()
-                .w(px(110.))
-                .text_size(px(12.))
+                .w(theme::dpx(110.))
+                .text_size(theme::dpx(12.))
                 .text_color(theme::text3())
                 .child(label.to_string()),
         )
         .child(
             div()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(theme::dpx(0.))
                 .font_family(theme::MONO_FAMILY)
-                .text_size(px(11.5))
+                .text_size(theme::dpx(11.5))
                 .text_color(theme::text2())
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -57,8 +57,8 @@ impl ToolboxApp {
         page = page.child(
             div()
                 .flex()
-                .gap(px(16.))
-                .mb(px(22.))
+                .gap(theme::dpx(16.))
+                .mb(theme::dpx(22.))
                 .child(ui::stat_card(
                     "📦",
                     "工具总数",
@@ -87,7 +87,7 @@ impl ToolboxApp {
 
         // 重复分组
         let mut dup_panel = ui::panel()
-            .mb(px(16.))
+            .mb(theme::dpx(16.))
             .child(ui::panel_title(
                 "🔁",
                 "重复工具",
@@ -108,14 +108,14 @@ impl ToolboxApp {
                 let mut block = div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
-                    .py(px(10.))
+                    .gap(theme::dpx(4.))
+                    .py(theme::dpx(10.))
                     .border_b_1()
-                    .border_color(rgba(0xffffff0d))
+                    .border_color(theme::overlay(0x0d))
                     .child(
                         div()
                             .font_family(theme::MONO_FAMILY)
-                            .text_size(px(11.))
+                            .text_size(theme::dpx(11.))
                             .text_color(theme::text3())
                             .whitespace_nowrap()
                             .overflow_hidden()
@@ -127,8 +127,8 @@ impl ToolboxApp {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .child(div().flex_1().min_w(px(0.)).child(format!(
+                            .gap(theme::dpx(8.))
+                            .child(div().flex_1().min_w(theme::dpx(0.)).child(format!(
                                 "{} {}",
                                 if tool.icon.is_empty() { "📦" } else { tool.icon.as_str() },
                                 tool.name
@@ -136,7 +136,7 @@ impl ToolboxApp {
                             .child(ui::badge(
                                 tool.category.clone(),
                                 theme::text2(),
-                                rgba(0xffffff12),
+                                theme::overlay(0x12),
                             )),
                     );
                 }
@@ -147,7 +147,7 @@ impl ToolboxApp {
 
         // 缺失文件
         let mut missing_panel = ui::panel()
-            .mb(px(16.))
+            .mb(theme::dpx(16.))
             .child(ui::panel_title(
                 "⚠",
                 "失效路径",
@@ -166,20 +166,20 @@ impl ToolboxApp {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(12.))
-                        .py(px(9.))
+                        .gap(theme::dpx(12.))
+                        .py(theme::dpx(9.))
                         .border_b_1()
-                        .border_color(rgba(0xffffff0d))
+                        .border_color(theme::overlay(0x0d))
                         .child(ui::tool_icon(tool, 30., 15., 8.))
                         .child(
                             div()
                                 .flex_1()
-                                .min_w(px(0.))
+                                .min_w(theme::dpx(0.))
                                 .flex()
                                 .flex_col()
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .text_size(theme::dpx(13.))
                                         .whitespace_nowrap()
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -188,7 +188,7 @@ impl ToolboxApp {
                                 .child(
                                     div()
                                         .font_family(theme::MONO_FAMILY)
-                                        .text_size(px(11.))
+                                        .text_size(theme::dpx(11.))
                                         .text_color(theme::text3())
                                         .whitespace_nowrap()
                                         .overflow_hidden()
@@ -209,7 +209,7 @@ impl ToolboxApp {
 
         // 运行环境
         let mut env_panel = ui::panel()
-            .mb(px(16.))
+            .mb(theme::dpx(16.))
             .child(ui::panel_title(
                 "🖥",
                 "运行环境",
@@ -257,14 +257,14 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
+                    .gap(theme::dpx(10.))
+                    .px(theme::dpx(16.))
+                    .py(theme::dpx(12.))
+                    .rounded(theme::dpx(10.))
                     .bg(rgba(0xfbbf2414))
                     .border_1()
                     .border_color(rgba(0xfbbf2440))
-                    .text_size(px(12.5))
+                    .text_size(theme::dpx(12.5))
                     .text_color(theme::warning())
                     .child("🧹".to_string())
                     .child(format!(

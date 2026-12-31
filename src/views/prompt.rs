@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, KeyDownEvent, div, px, rgba};
+use gpui::{AnyElement, Context, KeyDownEvent, div, rgba};
 
 use crate::app::ToolboxApp;
 use crate::theme;
@@ -15,15 +15,15 @@ impl ToolboxApp {
         let head = div()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(24.))
-            .pt(px(20.))
-            .pb(px(16.))
+            .gap(theme::dpx(12.))
+            .px(theme::dpx(24.))
+            .pt(theme::dpx(20.))
+            .pb(theme::dpx(16.))
             .border_b_1()
             .border_color(theme::border())
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(theme::dpx(16.))
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(prompt.title.clone()),
             )
@@ -36,26 +36,26 @@ impl ToolboxApp {
         let body = div()
             .flex()
             .flex_col()
-            .gap(px(10.))
-            .px(px(24.))
-            .py(px(20.))
+            .gap(theme::dpx(10.))
+            .px(theme::dpx(24.))
+            .py(theme::dpx(20.))
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(theme::dpx(12.5))
                     .text_color(theme::text3())
                     .child(prompt.hint.clone()),
             )
             .child(prompt.value.clone())
             .children(prompt.error.clone().map(|message| {
                 div()
-                    .px(px(12.))
-                    .py(px(9.))
-                    .rounded(px(8.))
+                    .px(theme::dpx(12.))
+                    .py(theme::dpx(9.))
+                    .rounded(theme::dpx(8.))
                     .bg(rgba(0xf871711a))
                     .border_1()
                     .border_color(rgba(0xf8717140))
                     .text_color(theme::danger())
-                    .text_size(px(12.))
+                    .text_size(theme::dpx(12.))
                     .child(message)
             }));
 
@@ -63,9 +63,9 @@ impl ToolboxApp {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(10.))
-            .px(px(24.))
-            .py(px(18.))
+            .gap(theme::dpx(10.))
+            .px(theme::dpx(24.))
+            .py(theme::dpx(18.))
             .border_t_1()
             .border_color(theme::border())
             .child(
@@ -80,8 +80,8 @@ impl ToolboxApp {
         div()
             .id("prompt-overlay")
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
+            .top(theme::dpx(0.))
+            .left(theme::dpx(0.))
             .size_full()
             .bg(rgba(0x05080ead))
             .flex()
@@ -100,8 +100,8 @@ impl ToolboxApp {
                     .id("prompt-card")
                     .flex()
                     .flex_col()
-                    .w(px(420.))
-                    .rounded(px(18.))
+                    .w(theme::dpx(420.))
+                    .rounded(theme::dpx(18.))
                     .bg(theme::modal_bg())
                     .border_1()
                     .border_color(theme::border_strong())

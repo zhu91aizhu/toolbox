@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, ElementId, MouseButton, Stateful, Window, div, px, rgba};
+use gpui::{AnyElement, Context, Div, ElementId, MouseButton, Stateful, Window, div, rgba};
 
 use crate::app::ToolboxApp;
 use crate::service::LaunchSpec;
@@ -19,11 +19,11 @@ fn menu_item(
         .id(id)
         .flex()
         .items_center()
-        .gap(px(9.))
-        .px(px(10.))
-        .py(px(7.))
-        .rounded(px(7.))
-        .text_size(px(12.5))
+        .gap(theme::dpx(9.))
+        .px(theme::dpx(10.))
+        .py(theme::dpx(7.))
+        .rounded(theme::dpx(7.))
+        .text_size(theme::dpx(12.5))
         .text_color(if danger {
             theme::danger()
         } else {
@@ -33,14 +33,14 @@ fn menu_item(
         .child(
             div()
                 .flex_none()
-                .w(px(16.))
-                .text_size(px(12.))
+                .w(theme::dpx(16.))
+                .text_size(theme::dpx(12.))
                 .child(glyph.to_string()),
         )
         .child(
             div()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(theme::dpx(0.))
                 .whitespace_nowrap()
                 .child(label),
         )
@@ -48,7 +48,7 @@ fn menu_item(
             if danger {
                 style.bg(rgba(0xf8717126)).text_color(theme::danger())
             } else {
-                style.bg(rgba(0xffffff14)).text_color(theme::text())
+                style.bg(theme::overlay(0x14)).text_color(theme::text())
             }
         })
         .on_mouse_down(
@@ -63,7 +63,7 @@ fn menu_item(
 }
 
 fn divider() -> Div {
-    div().h(px(1.)).my(px(4.)).mx(px(4.)).bg(theme::border())
+    div().h(theme::dpx(1.)).my(theme::dpx(4.)).mx(theme::dpx(4.)).bg(theme::border())
 }
 
 impl ToolboxApp {
@@ -98,8 +98,8 @@ impl ToolboxApp {
         if y + height + 8. > f32::from(viewport.height) {
             y = f32::from(viewport.height) - height - 8.;
         }
-        let x = px(x.max(8.));
-        let y = px(y.max(8.));
+        let x = theme::dpx(x.max(8.));
+        let y = theme::dpx(y.max(8.));
 
         let launch_id = tool.id.clone();
         let admin_id = tool.id.clone();
@@ -108,10 +108,10 @@ impl ToolboxApp {
             .id("tool-menu-card")
             .flex()
             .flex_col()
-            .gap(px(1.))
-            .w(px(WIDTH))
-            .p(px(6.))
-            .rounded(px(12.))
+            .gap(theme::dpx(1.))
+            .w(theme::dpx(WIDTH))
+            .p(theme::dpx(6.))
+            .rounded(theme::dpx(12.))
             .bg(theme::modal_bg())
             .border_1()
             .border_color(theme::border_strong())
@@ -196,15 +196,15 @@ impl ToolboxApp {
         div()
             .id("tool-menu-overlay")
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
+            .top(theme::dpx(0.))
+            .left(theme::dpx(0.))
             .size_full()
             .child(
                 div()
                     .id("tool-menu-backdrop")
                     .absolute()
-                    .top(px(0.))
-                    .left(px(0.))
+                    .top(theme::dpx(0.))
+                    .left(theme::dpx(0.))
                     .size_full()
                     .occlude()
                     .on_mouse_down(

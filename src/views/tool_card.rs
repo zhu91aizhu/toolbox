@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Div, div, px, rgb, rgba};
+use gpui::{AnyElement, ClickEvent, Context, Div, div, rgba};
 
 use crate::app::ToolboxApp;
 use crate::format::{compact_time, format_number, format_size};
@@ -52,7 +52,7 @@ pub fn tool_row(
     })
     .on_click(cx.listener(move |this, _, _, cx| this.on_toggle_favorite(&favorite_id, cx)));
 
-    let mut tag_row = div().flex().items_center().flex_none().gap(px(6.));
+    let mut tag_row = div().flex().items_center().flex_none().gap(theme::dpx(6.));
     if !tool.exists {
         tag_row = tag_row.child(ui::badge("缺失", theme::danger(), rgba(0xf8717126)));
     }
@@ -62,12 +62,12 @@ pub fn tool_row(
     for tag in tool.tags.iter().take(3) {
         tag_row = tag_row.child(
             div()
-                .px(px(8.))
-                .py(px(1.))
-                .rounded(px(6.))
+                .px(theme::dpx(8.))
+                .py(theme::dpx(1.))
+                .rounded(theme::dpx(6.))
                 .bg(rgba(0x8b5cf621))
-                .text_color(rgb(0xc4b5fd))
-                .text_size(px(10.5))
+                .text_color(theme::tag_text())
+                .text_size(theme::dpx(10.5))
                 .child(format!("#{tag}")),
         );
     }
@@ -76,19 +76,19 @@ pub fn tool_row(
         .id(eid("row", &tool.id))
         .flex()
         .items_center()
-        .gap(px(14.))
+        .gap(theme::dpx(14.))
         .w_full()
-        .px(px(16.))
-        .py(px(10.))
-        .rounded(px(12.))
+        .px(theme::dpx(16.))
+        .py(theme::dpx(10.))
+        .rounded(theme::dpx(12.))
         .border_1()
         .border_color(if selected {
-            rgba(0x6366f1cc)
+            theme::accent_alpha(0xcc)
         } else {
             theme::border()
         })
         .bg(if selected {
-            rgba(0xffffff1c)
+            theme::overlay(0x1c)
         } else {
             theme::card_bg()
         })
@@ -110,19 +110,19 @@ pub fn tool_row(
             }
         }))
         .when(hovered, |element| {
-            element.border_color(rgba(0x6366f199)).bg(rgba(0xffffff14))
+            element.border_color(theme::accent_alpha(0x99)).bg(theme::overlay(0x14))
         })
-        .hover(|style| style.border_color(rgba(0x6366f166)).bg(rgba(0xffffff14)))
+        .hover(|style| style.border_color(theme::accent_alpha(0x66)).bg(theme::overlay(0x14)))
         .child(ui::tool_icon(tool, 34., 17., 9.))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(theme::dpx(0.))
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(theme::dpx(13.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .whitespace_nowrap()
                         .overflow_hidden()
@@ -131,7 +131,7 @@ pub fn tool_row(
                 )
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(theme::dpx(11.))
                         .text_color(theme::text3())
                         .whitespace_nowrap()
                         .overflow_hidden()
@@ -146,23 +146,23 @@ pub fn tool_row(
                 ),
         )
         .child(
-            ui::badge(tool.category.clone(), theme::text2(), rgba(0xffffff12)),
+            ui::badge(tool.category.clone(), theme::text2(), theme::overlay(0x12)),
         )
         .child(tag_row)
-        .child(div().flex_none().w(px(78.)).child(stat_mini(
+        .child(div().flex_none().w(theme::dpx(78.)).child(stat_mini(
             "⚡",
             format!("{} 次", format_number(tool.launch_count)),
         )))
         .child(
             div()
                 .flex_none()
-                .w(px(74.))
+                .w(theme::dpx(74.))
                 .child(stat_mini("💾", format_size(tool.size_mb))),
         )
         .child(
             div()
                 .flex_none()
-                .w(px(74.))
+                .w(theme::dpx(74.))
                 .child(stat_mini("🕐", compact_time(tool.last_launched_at))),
         )
         .child(
@@ -170,7 +170,7 @@ pub fn tool_row(
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(2.))
+                .gap(theme::dpx(2.))
                 .child(favorite_button)
                 .child(
                     ui::icon_btn(eid("row-edit", &edit_id), "✏️").on_click(cx.listener(
@@ -206,10 +206,10 @@ fn stat_mini(glyph: &str, text: String) -> Div {
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(4.))
-        .text_size(px(11.))
+        .gap(theme::dpx(4.))
+        .text_size(theme::dpx(11.))
         .text_color(theme::text3())
-        .child(div().text_size(px(11.)).child(glyph.to_string()))
+        .child(div().text_size(theme::dpx(11.)).child(glyph.to_string()))
         .child(text)
 }
 
@@ -231,12 +231,12 @@ pub fn tool_card(
     let menu_hover_id = tool.id.clone();
     let more_id = tool.id.clone();
 
-    let mut tag_row = div().flex().flex_wrap().gap(px(6.));
+    let mut tag_row = div().flex().flex_wrap().gap(theme::dpx(6.));
     if !tool.version.is_empty() {
         tag_row = tag_row.child(ui::badge(
             format!("v{}", tool.version),
             theme::text2(),
-            rgba(0xffffff12),
+            theme::overlay(0x12),
         ));
     }
     tag_row = tag_row.child(if tool.exists {
@@ -253,19 +253,19 @@ pub fn tool_card(
     if !tool.profiles.is_empty() {
         tag_row = tag_row.child(ui::badge(
             format!("{} 套模板", tool.profiles.len()),
-            rgb(0xa5b4fc),
-            rgba(0x6366f129),
+            theme::accent_text(),
+            theme::accent_alpha(0x29),
         ));
     }
     for tag in tool.tags.iter().take(3) {
         tag_row = tag_row.child(
             div()
-                .px(px(9.))
-                .py(px(2.))
-                .rounded(px(6.))
+                .px(theme::dpx(9.))
+                .py(theme::dpx(2.))
+                .rounded(theme::dpx(6.))
                 .bg(rgba(0x8b5cf621))
-                .text_color(rgb(0xc4b5fd))
-                .text_size(px(11.))
+                .text_color(theme::tag_text())
+                .text_size(theme::dpx(11.))
                 .child(format!("#{tag}")),
         );
     }
@@ -303,18 +303,18 @@ pub fn tool_card(
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(300.))
-        .gap(px(12.))
-        .p(px(18.))
-        .rounded(px(14.))
+        .w(theme::dpx(300.))
+        .gap(theme::dpx(12.))
+        .p(theme::dpx(18.))
+        .rounded(theme::dpx(14.))
         .border_1()
         .border_color(if selected {
-            rgba(0x6366f1cc)
+            theme::accent_alpha(0xcc)
         } else {
             theme::border()
         })
         .bg(if selected {
-            rgba(0xffffff1c)
+            theme::overlay(0x1c)
         } else {
             theme::card_bg()
         })
@@ -338,24 +338,24 @@ pub fn tool_card(
             }
         }))
         .when(hovered, |element| {
-            element.border_color(rgba(0x6366f199)).bg(rgba(0xffffff14))
+            element.border_color(theme::accent_alpha(0x99)).bg(theme::overlay(0x14))
         })
-        .hover(|style| style.border_color(rgba(0x6366f166)).bg(rgba(0xffffff14)))
+        .hover(|style| style.border_color(theme::accent_alpha(0x66)).bg(theme::overlay(0x14)))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(12.))
+                .gap(theme::dpx(12.))
                 .child(ui::tool_icon(tool, 46., 22., 13.))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_1()
-                        .min_w(px(0.))
+                        .min_w(theme::dpx(0.))
                         .child(
                             div()
-                                .text_size(px(14.5))
+                                .text_size(theme::dpx(14.5))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .whitespace_nowrap()
                                 .overflow_hidden()
@@ -364,7 +364,7 @@ pub fn tool_card(
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(theme::dpx(11.5))
                                 .text_color(theme::text3())
                                 .whitespace_nowrap()
                                 .overflow_hidden()
@@ -381,7 +381,7 @@ pub fn tool_card(
                         .flex()
                         .flex_none()
                         .items_center()
-                        .gap(px(2.))
+                        .gap(theme::dpx(2.))
                         .child(favorite_button)
                         .child(
                             ui::icon_btn(eid("edit", &edit_id), "✏️").on_click(cx.listener(
@@ -411,9 +411,9 @@ pub fn tool_card(
         .child(tag_row)
         .children((!tool.description.is_empty()).then(|| {
             div()
-                .text_size(px(12.5))
-                .line_height(px(19.))
-                .h(px(38.))
+                .text_size(theme::dpx(12.5))
+                .line_height(theme::dpx(19.))
+                .h(theme::dpx(38.))
                 .overflow_hidden()
                 .text_color(theme::text2())
                 .child(tool.description.clone())
@@ -422,19 +422,19 @@ pub fn tool_card(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .px(px(10.))
-                .py(px(7.))
-                .rounded(px(8.))
+                .gap(theme::dpx(8.))
+                .px(theme::dpx(10.))
+                .py(theme::dpx(7.))
+                .rounded(theme::dpx(8.))
                 .border_1()
                 .border_color(theme::border())
-                .bg(rgba(0x00000040))
+                .bg(theme::inset())
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(0.))
+                        .min_w(theme::dpx(0.))
                         .font_family(theme::MONO_FAMILY)
-                        .text_size(px(11.))
+                        .text_size(theme::dpx(11.))
                         .text_color(theme::text3())
                         .whitespace_nowrap()
                         .overflow_hidden()
@@ -451,8 +451,8 @@ pub fn tool_card(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .pt(px(12.))
+                .gap(theme::dpx(8.))
+                .pt(theme::dpx(12.))
                 .border_t_1()
                 .border_color(theme::border())
                 .child(stat_mini(

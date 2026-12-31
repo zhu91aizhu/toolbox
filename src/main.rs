@@ -47,6 +47,7 @@ fn main() {
             cx.bind_keys(text_input::bindings());
 
             let saved = settings::load();
+            settings::apply_theme(&saved);
             let autostart_flag = settings::install(cx, saved.clone());
             // 便携版被挪到别的目录后，顺手刷新注册表里的启动路径
             if saved.autostart {

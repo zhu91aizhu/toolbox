@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::*;
 use gpui::{
     AnyWindowHandle, Context, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, ParentElement,
-    Render, Stateful, Styled, Window, div, px, rgba,
+    Render, Stateful, Styled, Window, div, rgba,
 };
 use pinyin::ToPinyin;
 
@@ -314,13 +314,13 @@ impl QuickPanel {
             .id(eid("quick-row", &id))
             .flex()
             .items_center()
-            .gap(px(10.))
-            .px(px(10.))
-            .py(px(7.))
-            .rounded(px(8.))
-            .when(selected, |element| element.bg(rgba(0x6366f129)))
+            .gap(theme::dpx(10.))
+            .px(theme::dpx(10.))
+            .py(theme::dpx(7.))
+            .rounded(theme::dpx(8.))
+            .when(selected, |element| element.bg(theme::accent_alpha(0x29)))
             .when(!selected, |element| {
-                element.hover(|style| style.bg(rgba(0xffffff0d)))
+                element.hover(|style| style.bg(theme::overlay(0x0d)))
             })
             .cursor_pointer()
             .child(ui::tool_icon(&tool, 26.0, 13.0, 7.0))
@@ -329,10 +329,10 @@ impl QuickPanel {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_w(px(0.))
+                    .min_w(theme::dpx(0.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::dpx(13.))
                             .text_color(if selected {
                                 theme::accent_text()
                             } else {
@@ -346,7 +346,7 @@ impl QuickPanel {
                     .child(
                         div()
                             .font_family(theme::MONO_FAMILY)
-                            .text_size(px(10.5))
+                            .text_size(theme::dpx(10.5))
                             .text_color(inactive_color)
                             .whitespace_nowrap()
                             .overflow_hidden()
@@ -357,12 +357,12 @@ impl QuickPanel {
             .child(ui::badge(
                 tool.category.clone(),
                 theme::text2(),
-                rgba(0xffffff12),
+                theme::overlay(0x12),
             ))
             .child(
                 div()
                     .flex_none()
-                    .text_size(px(11.))
+                    .text_size(theme::dpx(11.))
                     .text_color(inactive_color)
                     .child(format!("{} 次", tool.launch_count)),
             )
@@ -383,26 +383,26 @@ impl QuickPanel {
             .id(eid("quick-action", action.id))
             .flex()
             .items_center()
-            .gap(px(10.))
-            .px(px(10.))
-            .py(px(7.))
-            .rounded(px(8.))
+            .gap(theme::dpx(10.))
+            .px(theme::dpx(10.))
+            .py(theme::dpx(7.))
+            .rounded(theme::dpx(8.))
             .when(selected, |element| element.bg(rgba(0x8b5cf629)))
             .when(!selected, |element| {
-                element.hover(|style| style.bg(rgba(0xffffff0d)))
+                element.hover(|style| style.bg(theme::overlay(0x0d)))
             })
             .cursor_pointer()
             .child(
                 div()
                     .flex_none()
-                    .w(px(26.))
-                    .h(px(26.))
-                    .rounded(px(7.))
-                    .bg(rgba(0xffffff12))
+                    .w(theme::dpx(26.))
+                    .h(theme::dpx(26.))
+                    .rounded(theme::dpx(7.))
+                    .bg(theme::overlay(0x12))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(13.))
+                    .text_size(theme::dpx(13.))
                     .child(action.glyph.to_string()),
             )
             .child(
@@ -410,10 +410,10 @@ impl QuickPanel {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_w(px(0.))
+                    .min_w(theme::dpx(0.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::dpx(13.))
                             .text_color(if selected {
                                 theme::accent_text()
                             } else {
@@ -423,12 +423,12 @@ impl QuickPanel {
                     )
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(theme::dpx(10.5))
                             .text_color(theme::text3())
                             .child(action.hint.to_string()),
                     ),
             )
-            .child(ui::badge("动作", theme::text2(), rgba(0xffffff12)))
+            .child(ui::badge("动作", theme::text2(), theme::overlay(0x12)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected = index;
                 shell::send(&**cx, event);
@@ -465,9 +465,9 @@ impl Render for QuickPanel {
         let list = div()
             .flex()
             .flex_col()
-            .gap(px(1.))
+            .gap(theme::dpx(1.))
             .flex_1()
-            .min_h(px(0.))
+            .min_h(theme::dpx(0.))
             .children(
                 matches
                     .iter()
@@ -499,13 +499,13 @@ impl Render for QuickPanel {
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .p(px(12.))
-            .rounded(px(14.))
+            .gap(theme::dpx(8.))
+            .p(theme::dpx(12.))
+            .rounded(theme::dpx(14.))
             .bg(theme::modal_bg())
             .font_family(theme::FONT_FAMILY)
             .text_color(theme::text())
-            .text_size(px(13.))
+            .text_size(theme::dpx(13.))
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.handle_key(event, window, cx)
@@ -514,18 +514,18 @@ impl Render for QuickPanel {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(theme::dpx(10.))
                     .child(div().flex_1().child(self.search.clone()))
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(11.))
+                            .text_size(theme::dpx(11.))
                             .text_color(theme::text3())
                             .child(format!("{total} / {}", self.rows.len())),
                     ),
             )
             .child(list)
-            .child(div().h(px(1.)).bg(theme::border()))
+            .child(div().h(theme::dpx(1.)).bg(theme::border()))
             .child(
                 div()
                     .flex()
@@ -533,15 +533,15 @@ impl Render for QuickPanel {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::dpx(11.))
                             .text_color(hint_color)
                             .child(status),
                     )
                     .child(
                         div()
                             .flex()
-                            .gap(px(12.))
-                            .text_size(px(11.))
+                            .gap(theme::dpx(12.))
+                            .text_size(theme::dpx(11.))
                             .text_color(theme::text3())
                             .child("↑↓ 选择")
                             .child("Enter 执行")

@@ -89,6 +89,12 @@ pub struct AppSettings {
     pub collections: Vec<ToolCollection>,
     /// 启动历史（新的在前，最多保留 200 条）
     pub launch_history: Vec<LaunchRecord>,
+    /// 主题模式："dark" | "light"
+    pub theme: String,
+    /// 强调色预设 id
+    pub accent: String,
+    /// 界面密度："紧凑" | "标准" | "宽松"
+    pub density: String,
 }
 
 impl Default for AppSettings {
@@ -99,6 +105,9 @@ impl Default for AppSettings {
             autostart: false,
             collections: Vec::new(),
             launch_history: Vec::new(),
+            theme: "dark".to_string(),
+            accent: "indigo".to_string(),
+            density: "标准".to_string(),
         }
     }
 }
@@ -196,4 +205,16 @@ pub fn record_launch(cx: &App, tool_id: &str, tool_name: &str, profile: Option<S
         );
         settings.launch_history.truncate(LAUNCH_HISTORY_LIMIT);
     });
+}
+
+/// 依据设置应用主题、强调色与密度缩放
+pub fn apply_theme(settings: &AppSettings) {
+    let mode = if settings.theme == "light" {
+        crate::theme::ThemeMode::Light
+    } else {
+        crate::theme::ThemeMode::Dark
+    };
+    let accent = crate::theme::accent_preset(&settings.accent).color;
+    let scale = crate::theme::density_scale(&settings.density);
+    crate::theme::apply(mode, accent, scale);
 }

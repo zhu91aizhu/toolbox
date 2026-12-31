@@ -6,8 +6,7 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AppContext, ClipboardItem, Context, Div, Entity, ExternalPaths, FocusHandle, IntoElement,
-    KeyDownEvent, Modifiers, ParentElement, Pixels, Point, Render, Styled, TaskExt, Window, div,
-    px, rgb, rgba,
+    KeyDownEvent, Modifiers, ParentElement, Pixels, Point, Render, Styled, Window, div, rgba,
 };
 
 use crate::model::{LaunchProfile, PortableTool, Stats, ToolInput};
@@ -1570,45 +1569,45 @@ impl ToolboxApp {
         ];
         let missing = self.stats.as_ref().map(|s| s.missing_count).unwrap_or(0);
 
-        let mut nav_column = div().flex().flex_col().gap(px(4.));
+        let mut nav_column = div().flex().flex_col().gap(theme::dpx(4.));
         for (page, glyph, label) in nav {
             let active = self.page == page;
             let item = div()
                 .id(eid("nav", label))
                 .flex()
                 .items_center()
-                .gap(px(11.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(px(10.))
-                .text_size(px(13.5))
+                .gap(theme::dpx(11.))
+                .px(theme::dpx(12.))
+                .py(theme::dpx(10.))
+                .rounded(theme::dpx(10.))
+                .text_size(theme::dpx(13.5))
                 .text_color(if active {
                     theme::accent_text()
                 } else {
                     theme::text2()
                 })
-                .when(active, |element| element.bg(rgba(0x6366f129)))
+                .when(active, |element| element.bg(theme::accent_alpha(0x29)))
                 .when(!active, |element| {
-                    element.hover(|style| style.bg(rgba(0xffffff0f)).text_color(theme::text()))
+                    element.hover(|style| style.bg(theme::overlay(0x0f)).text_color(theme::text()))
                 })
                 .cursor_pointer()
                 .child(
                     div()
                         .flex_none()
-                        .w(px(20.))
-                        .text_size(px(15.))
+                        .w(theme::dpx(20.))
+                        .text_size(theme::dpx(15.))
                         .child(glyph.to_string()),
                 )
                 .child(label.to_string())
                 .children((page == PageId::Tools && missing > 0).then(|| {
                     div().flex_1().flex().justify_end().child(
                         div()
-                            .px(px(8.))
-                            .py(px(1.))
-                            .rounded(px(999.))
+                            .px(theme::dpx(8.))
+                            .py(theme::dpx(1.))
+                            .rounded(theme::dpx(999.))
                             .bg(rgba(0xf8717129))
                             .text_color(theme::danger())
-                            .text_size(px(11.))
+                            .text_size(theme::dpx(11.))
                             .child(missing.to_string()),
                     )
                 }))
@@ -1622,21 +1621,21 @@ impl ToolboxApp {
         let brand = div()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(8.))
-            .pt(px(6.))
-            .pb(px(22.))
+            .gap(theme::dpx(12.))
+            .px(theme::dpx(8.))
+            .pt(theme::dpx(6.))
+            .pb(theme::dpx(22.))
             .child(
                 div()
                     .flex_none()
-                    .w(px(42.))
-                    .h(px(42.))
-                    .rounded(px(12.))
+                    .w(theme::dpx(42.))
+                    .h(theme::dpx(42.))
+                    .rounded(theme::dpx(12.))
                     .bg(theme::brand_gradient())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(20.))
+                    .text_size(theme::dpx(20.))
                     .child("🧰"),
             )
             .child(
@@ -1645,13 +1644,13 @@ impl ToolboxApp {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(15.))
+                            .text_size(theme::dpx(15.))
                             .font_weight(gpui::FontWeight::BOLD)
                             .child("便携工具箱"),
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::dpx(11.))
                             .text_color(theme::text3())
                             .child("MZXTOOLBOX"),
                     ),
@@ -1660,36 +1659,36 @@ impl ToolboxApp {
         let footer = div()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .pt(px(14.))
-            .pb(px(4.))
+            .gap(theme::dpx(8.))
+            .pt(theme::dpx(14.))
+            .pb(theme::dpx(4.))
             .border_t_1()
             .border_color(theme::border())
             .child(
                 div()
                     .flex_none()
-                    .w(px(7.))
-                    .h(px(7.))
-                    .rounded(px(999.))
+                    .w(theme::dpx(7.))
+                    .h(theme::dpx(7.))
+                    .rounded(theme::dpx(999.))
                     .bg(theme::success()),
             )
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(theme::dpx(11.5))
                     .text_color(theme::text3())
                     .child(format!("已收录 {} 个工具 · 数据本地存储", self.tools.len())),
             );
 
         div()
             .flex_none()
-            .w(px(236.))
+            .w(theme::dpx(236.))
             .h_full()
             .flex()
             .flex_col()
             .bg(theme::sidebar_bg())
             .border_r_1()
             .border_color(theme::border())
-            .p(px(14.))
+            .p(theme::dpx(14.))
             .child(brand)
             .child(nav_column)
             .child(div().flex_1())
@@ -1702,24 +1701,24 @@ impl ToolboxApp {
             .flex()
             .items_start()
             .justify_between()
-            .gap(px(20.))
-            .px(px(32.))
-            .pt(px(22.))
-            .pb(px(4.))
+            .gap(theme::dpx(20.))
+            .px(theme::dpx(32.))
+            .pt(theme::dpx(22.))
+            .pb(theme::dpx(4.))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(3.))
+                    .gap(theme::dpx(3.))
                     .child(
                         div()
-                            .text_size(px(22.))
+                            .text_size(theme::dpx(22.))
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::dpx(13.))
                             .text_color(theme::text3())
                             .child(subtitle),
                     ),
@@ -1743,23 +1742,23 @@ impl ToolboxApp {
             .flex()
             .flex_col()
             .flex_1()
-            .min_h(px(0.))
+            .min_h(theme::dpx(0.))
             .overflow_y_scroll()
-            .px(px(32.))
-            .pt(px(18.))
-            .pb(px(40.))
+            .px(theme::dpx(32.))
+            .pt(theme::dpx(18.))
+            .pb(theme::dpx(40.))
             .child(body)
     }
 
     fn render_toasts(&self, cx: &mut Context<Self>) -> Div {
         div()
             .absolute()
-            .top(px(20.))
-            .right(px(20.))
+            .top(theme::dpx(20.))
+            .right(theme::dpx(20.))
             .flex()
             .flex_col()
-            .gap(px(10.))
-            .w(px(340.))
+            .gap(theme::dpx(10.))
+            .w(theme::dpx(340.))
             .children(self.toasts.iter().map(|toast| {
                 let id = toast.id;
                 let id_text = id.to_string();
@@ -1771,33 +1770,33 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(rgb(0x1b2233))
+                    .gap(theme::dpx(10.))
+                    .px(theme::dpx(16.))
+                    .py(theme::dpx(12.))
+                    .rounded(theme::dpx(10.))
+                    .bg(theme::modal_bg())
                     .border_1()
                     .border_color(theme::border_strong())
                     .child(
                         div()
                             .flex_none()
-                            .w(px(3.))
-                            .h(px(18.))
-                            .rounded(px(2.))
+                            .w(theme::dpx(3.))
+                            .h(theme::dpx(18.))
+                            .rounded(theme::dpx(2.))
                             .bg(color),
                     )
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(14.))
+                            .text_size(theme::dpx(14.))
                             .text_color(color)
                             .child(glyph.to_string()),
                     )
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(0.))
-                            .text_size(px(13.))
+                            .min_w(theme::dpx(0.))
+                            .text_size(theme::dpx(13.))
                             .child(toast.text.clone()),
                     )
                     .child(
@@ -1834,7 +1833,7 @@ impl Render for ToolboxApp {
             .bg(theme::bg())
             .font_family(theme::FONT_FAMILY)
             .text_color(theme::text())
-            .text_size(px(14.))
+            .text_size(theme::dpx(14.))
             .track_focus(&self.focus_handle)
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.handle_drop(paths.paths(), window, cx)
@@ -1848,7 +1847,7 @@ impl Render for ToolboxApp {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_w(px(0.))
+                    .min_w(theme::dpx(0.))
                     .child(self.render_header(cx))
                     .child(self.render_content(cx)),
             )

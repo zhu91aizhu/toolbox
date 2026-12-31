@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Window, div, px, rgba};
+use gpui::{AnyElement, Context, Window, div, rgba};
 
 use crate::app::{PromptKind, ToolboxApp};
 use crate::theme;
@@ -17,15 +17,15 @@ impl ToolboxApp {
         let head = div()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(24.))
-            .pt(px(20.))
-            .pb(px(16.))
+            .gap(theme::dpx(12.))
+            .px(theme::dpx(24.))
+            .pt(theme::dpx(20.))
+            .pb(theme::dpx(16.))
             .border_b_1()
             .border_color(theme::border())
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(theme::dpx(16.))
                     .font_weight(gpui::FontWeight::BOLD)
                     .child("分类管理"),
             )
@@ -39,11 +39,11 @@ impl ToolboxApp {
             .id("category-list")
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .max_h(px(420.))
+            .gap(theme::dpx(8.))
+            .max_h(theme::dpx(420.))
             .overflow_y_scroll()
-            .px(px(24.))
-            .py(px(18.));
+            .px(theme::dpx(24.))
+            .py(theme::dpx(18.));
 
         if categories.is_empty() {
             rows = rows.child(ui::muted("还没有任何分类，先添加几个工具吧。"));
@@ -56,18 +56,18 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .px(px(14.))
-                    .py(px(10.))
-                    .rounded(px(10.))
+                    .gap(theme::dpx(10.))
+                    .px(theme::dpx(14.))
+                    .py(theme::dpx(10.))
+                    .rounded(theme::dpx(10.))
                     .border_1()
                     .border_color(theme::border())
-                    .bg(rgba(0xffffff08))
+                    .bg(theme::overlay(0x08))
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(0.))
-                            .text_size(px(13.))
+                            .min_w(theme::dpx(0.))
+                            .text_size(theme::dpx(13.))
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
@@ -76,7 +76,7 @@ impl ToolboxApp {
                     .child(ui::badge(
                         format!("{count} 个工具"),
                         theme::text3(),
-                        rgba(0xffffff10),
+                        theme::overlay(0x10),
                     ))
                     .child(
                         ui::btn_sm(ui::btn_ghost(eid("cat", &format!("rename-{name}")), "重命名"))
@@ -102,8 +102,8 @@ impl ToolboxApp {
         div()
             .id("category-overlay")
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
+            .top(theme::dpx(0.))
+            .left(theme::dpx(0.))
             .size_full()
             .bg(rgba(0x05080ead))
             .flex()
@@ -119,8 +119,8 @@ impl ToolboxApp {
                     .id("category-card")
                     .flex()
                     .flex_col()
-                    .w(px(460.))
-                    .rounded(px(18.))
+                    .w(theme::dpx(460.))
+                    .rounded(theme::dpx(18.))
                     .bg(theme::modal_bg())
                     .border_1()
                     .border_color(theme::border_strong())
@@ -132,11 +132,11 @@ impl ToolboxApp {
                     .child(rows)
                     .child(
                         div()
-                            .px(px(24.))
-                            .py(px(16.))
+                            .px(theme::dpx(24.))
+                            .py(theme::dpx(16.))
                             .border_t_1()
                             .border_color(theme::border())
-                            .text_size(px(12.))
+                            .text_size(theme::dpx(12.))
                             .text_color(theme::text3())
                             .child("删除分类不会删除工具，其中的工具会被移动到「未分类」。"),
                     ),
