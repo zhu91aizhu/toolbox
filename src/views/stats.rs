@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, Rgba, div, px, rgba, rgb};
+use gpui::{Context, Div, Rgba, div, px, rgb, rgba};
 
 use crate::app::ToolboxApp;
 use crate::format::{format_number, format_size, relative_time};

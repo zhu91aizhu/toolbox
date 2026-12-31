@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, KeyDownEvent, div, px, rgba};
 
-use crate::app::ToolboxApp;
+use crate::app::{ProfileFormState, ToolboxApp};
 use crate::text_input::TextInput;
 use crate::theme;
 use crate::ui::{self, eid};
@@ -20,6 +20,44 @@ fn field(label: &str, required: bool, input: Entity<TextInput>) -> Div {
         .gap(px(7.))
         .child(ui::field_label(label, required))
         .child(input)
+}
+
+/// 一行启动模板编辑：名称 + 参数 + 工作目录
+fn profile_row(index: usize, profile: &ProfileFormState, cx: &mut Context<ToolboxApp>) -> Div {
+    let key = index.to_string();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .p(px(10.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(theme::border())
+        .bg(rgba(0xffffff08))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_1().min_w(px(0.)).child(profile.name.clone()))
+                .child(
+                    ui::icon_btn_danger(eid("profile-del", &key), "✕").on_click(
+                        cx.listener(move |this, _, _, cx| this.remove_profile(index, cx)),
+                    ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(div().flex_1().min_w(px(0.)).child(profile.args.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(profile.working_dir.clone()),
+                ),
+        )
 }
 
 fn error_box(message: String) -> Div {
@@ -104,16 +142,21 @@ impl ToolboxApp {
             );
 
         let body = div()
+            .id("form-body")
             .flex()
             .flex_col()
             .gap(px(15.))
             .p(px(24.))
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
             .children(form.error.clone().map(error_box))
             .child(
                 div()
                     .flex()
                     .gap(px(15.))
                     .child(field("工具名称", true, form.name.clone()))
+                    .child(field("别名（可选）", false, form.alias.clone()))
                     .child(field("分类", false, form.category.clone())),
             )
             .child(
@@ -159,11 +202,9 @@ impl ToolboxApp {
                                             .min_w(px(0.))
                                             .child(form.working_dir.clone()),
                                     )
-                                    .child(
-                                        ui::btn_ghost(eid("form", "workdir"), "📁").on_click(
-                                            cx.listener(|this, _, _, cx| this.pick_working_dir(cx)),
-                                        ),
-                                    ),
+                                    .child(ui::btn_ghost(eid("form", "workdir"), "📁").on_click(
+                                        cx.listener(|this, _, _, cx| this.pick_working_dir(cx)),
+                                    )),
                             ),
                     ),
             )
@@ -178,24 +219,45 @@ impl ToolboxApp {
                 div()
                     .flex()
                     .flex_col()
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(ui::field_label("启动模板（可选）", false))
+                            .child(ui::muted("每套模板可带不同参数与工作目录"))
+                            .child(div().flex_1())
+                            .child(
+                                ui::btn_ghost(eid("form", "add-profile"), "＋ 添加模板")
+                                    .on_click(cx.listener(|this, _, _, cx| this.add_profile(cx))),
+                            ),
+                    )
+                    .children(
+                        form.profiles
+                            .iter()
+                            .enumerate()
+                            .map(|(index, profile)| profile_row(index, profile, cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
                     .gap(px(7.))
                     .child(ui::field_label("图标", false))
                     .child(icon_picker(&form.icon, cx)),
             )
             .child(field("描述", false, form.description.clone()))
             .child(
-                ui::toggle_row(
-                    eid("form", "favorite"),
-                    "★",
-                    "加入收藏",
-                    form.favorite,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(form) = &mut this.form {
-                        form.favorite = !form.favorite;
-                    }
-                    cx.notify();
-                })),
+                ui::toggle_row(eid("form", "favorite"), "★", "加入收藏", form.favorite).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(form) = &mut this.form {
+                            form.favorite = !form.favorite;
+                        }
+                        cx.notify();
+                    }),
+                ),
             )
             .child(
                 ui::toggle_row(
@@ -228,7 +290,11 @@ impl ToolboxApp {
             .child(
                 ui::btn_primary(
                     eid("form", "save"),
-                    if editing { "保存修改" } else { "添加工具" },
+                    if editing {
+                        "保存修改"
+                    } else {
+                        "添加工具"
+                    },
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.submit_form(cx))),
             );

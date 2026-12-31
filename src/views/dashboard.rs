@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Div, div, px, rgba, rgb};
+use gpui::{Context, Div, div, px, rgb, rgba};
 
 use crate::app::{PageId, ToolboxApp};
 use crate::format::{format_number, format_size, relative_time};
@@ -45,7 +45,8 @@ fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoEle
                         .child(format!(
                             "{} · {} · 启动 {} 次",
                             tool.category,
-                            relative_time(tool.last_launched_at),                            format_number(tool.launch_count)
+                            relative_time(tool.last_launched_at),
+                            format_number(tool.launch_count)
                         )),
                 ),
         )
@@ -54,9 +55,8 @@ fn recent_row(tool: &PortableTool, cx: &mut Context<ToolboxApp>) -> impl IntoEle
                 .on_click(cx.listener(move |this, _, _, cx| this.on_reveal(&reveal_id, cx))),
         )
         .child(
-            ui::btn_sm(ui::btn_primary(eid("recent-launch", &launch_id), "▶ 启动")).on_click(
-                cx.listener(move |this, _, _, cx| this.on_launch(&launch_id, cx)),
-            ),
+            ui::btn_sm(ui::btn_primary(eid("recent-launch", &launch_id), "▶ 启动"))
+                .on_click(cx.listener(move |this, _, _, cx| this.on_launch(&launch_id, cx))),
         )
 }
 
@@ -154,23 +154,25 @@ impl ToolboxApp {
             .unwrap_or(1)
             .max(1);
 
-        let mut recent_panel = ui::panel().flex_1().min_w(px(0.)).child(ui::panel_title(
-            "🕒",
-            "最近使用",
-            None,
-        ));
+        let mut recent_panel =
+            ui::panel()
+                .flex_1()
+                .min_w(px(0.))
+                .child(ui::panel_title("🕒", "最近使用", None));
         recent_panel = recent_panel.child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .child(div().flex_1())
-                .child(ui::btn_sm(ui::btn_ghost(eid("recent", "all"), "查看全部")).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.page = PageId::Tools;
-                        cx.notify();
-                    }),
-                )),
+                .child(
+                    ui::btn_sm(ui::btn_ghost(eid("recent", "all"), "查看全部")).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.page = PageId::Tools;
+                            cx.notify();
+                        }),
+                    ),
+                ),
         );
         if stats.recent_tools.is_empty() {
             recent_panel =

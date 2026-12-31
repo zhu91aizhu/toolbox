@@ -1,11 +1,28 @@
 use serde::{Deserialize, Serialize};
 
+/// 一套启动模板：同一个工具可预置多组「参数 + 工作目录」
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchProfile {
+    /// 模板名称，如「安全模式」「带配置启动」
+    pub name: String,
+    /// 启动参数（原样传给可执行文件，可为空）
+    #[serde(default)]
+    pub args: String,
+    /// 工作目录（为空时沿用工具自身的工作目录）
+    #[serde(default)]
+    pub working_dir: String,
+}
+
 /// 便携工具记录
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PortableTool {
     pub id: String,
     pub name: String,
+    /// 别名，便于用更短的词搜索与展示
+    #[serde(default)]
+    pub alias: String,
     pub exe_path: String,
     /// 启动参数（原样传给可执行文件，可为空）
     #[serde(default)]
@@ -13,6 +30,9 @@ pub struct PortableTool {
     /// 工作目录（为空时使用可执行文件所在目录）
     #[serde(default)]
     pub working_dir: String,
+    /// 多套启动模板，启动时可选其中一套
+    #[serde(default)]
+    pub profiles: Vec<LaunchProfile>,
     pub icon: String,
     /// 从 exe 提取出的图标文件路径（相对程序目录或绝对路径），为空时回退到 emoji
     #[serde(default)]
@@ -40,11 +60,15 @@ pub struct PortableTool {
 #[serde(rename_all = "camelCase")]
 pub struct ToolInput {
     pub name: String,
+    #[serde(default)]
+    pub alias: String,
     pub exe_path: String,
     #[serde(default)]
     pub args: String,
     #[serde(default)]
     pub working_dir: String,
+    #[serde(default)]
+    pub profiles: Vec<LaunchProfile>,
     pub icon: String,
     pub category: String,
     pub version: String,

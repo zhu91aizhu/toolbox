@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AppContext, Context, Div, Entity, ExternalPaths, FocusHandle, IntoElement, KeyDownEvent,
-    ParentElement, Render, Styled, TaskExt, Window, div, px, rgb, rgba,
+    AppContext, ClipboardItem, Context, Div, Entity, ExternalPaths, FocusHandle, IntoElement,
+    KeyDownEvent, ParentElement, Pixels, Point, Render, Styled, TaskExt, Window, div, px, rgb,
+    rgba,
 };
 
-use crate::model::{PortableTool, Stats, ToolInput};
+use crate::model::{LaunchProfile, PortableTool, Stats, ToolInput};
+use crate::service::LaunchSpec;
 use crate::store::AppState;
 use crate::text_input::TextInput;
 use crate::theme;
@@ -80,6 +82,7 @@ pub struct Toast {
 pub struct FormState {
     pub editing_id: Option<String>,
     pub name: Entity<TextInput>,
+    pub alias: Entity<TextInput>,
     pub exe_path: Entity<TextInput>,
     pub args: Entity<TextInput>,
     pub working_dir: Entity<TextInput>,
@@ -87,10 +90,25 @@ pub struct FormState {
     pub version: Entity<TextInput>,
     pub tags: Entity<TextInput>,
     pub description: Entity<TextInput>,
+    /// 启动模板编辑区，每行一组「名称 + 参数 + 工作目录」
+    pub profiles: Vec<ProfileFormState>,
     pub icon: String,
     pub favorite: bool,
     pub run_as_admin: bool,
     pub error: Option<String>,
+}
+
+/// 表单里的一行启动模板
+pub struct ProfileFormState {
+    pub name: Entity<TextInput>,
+    pub args: Entity<TextInput>,
+    pub working_dir: Entity<TextInput>,
+}
+
+/// 卡片右键菜单（位置为窗口内坐标）
+pub struct ToolMenu {
+    pub tool_id: String,
+    pub position: Point<Pixels>,
 }
 
 pub struct ConfirmState {
@@ -137,6 +155,26 @@ fn prefill_from_exe(form: &FormState, path: &Path, cx: &mut Context<ToolboxApp>)
     }
 }
 
+/// 新建一行启动模板输入框
+fn new_profile_row(
+    cx: &mut Context<ToolboxApp>,
+    name_text: String,
+    args_text: String,
+    working_dir_text: String,
+) -> ProfileFormState {
+    let name = cx.new(|cx| TextInput::new("模板名称（如：安全模式）", None, cx));
+    let args = cx.new(|cx| TextInput::new("启动参数（可留空）", None, cx));
+    let working_dir = cx.new(|cx| TextInput::new("工作目录（可留空）", None, cx));
+    name.update(cx, |input, cx| input.set_content(name_text, cx));
+    args.update(cx, |input, cx| input.set_content(args_text, cx));
+    working_dir.update(cx, |input, cx| input.set_content(working_dir_text, cx));
+    ProfileFormState {
+        name,
+        args,
+        working_dir,
+    }
+}
+
 pub struct ToolboxApp {
     pub(crate) page: PageId,
     pub(crate) tools: Vec<PortableTool>,
@@ -152,6 +190,10 @@ pub struct ToolboxApp {
     pub(crate) sort: SortKey,
     /// 键盘导航下当前选中的工具 id
     pub(crate) selected_id: Option<String>,
+    /// 鼠标悬停的卡片 id，拖文件到卡片上时作为启动参数
+    pub(crate) hover_card: Option<String>,
+    /// 卡片右键菜单
+    pub(crate) menu: Option<ToolMenu>,
     /// 窗口级焦点，保证焦点不在输入框时也能收到快捷键
     focus_handle: FocusHandle,
 }
@@ -186,6 +228,8 @@ impl ToolboxApp {
             category: None,
             sort: SortKey::Created,
             selected_id: None,
+            hover_card: None,
+            menu: None,
             focus_handle,
         }
     }
@@ -234,7 +278,12 @@ impl ToolboxApp {
     }
 
     pub(crate) fn on_launch(&mut self, id: &str, cx: &mut Context<Self>) {
-        match self.repo.launch_tool(id) {
+        self.launch_tool(id, LaunchSpec::default(), cx);
+    }
+
+    /// 按附加选项启动工具并给出反馈
+    pub(crate) fn launch_tool(&mut self, id: &str, spec: LaunchSpec, cx: &mut Context<Self>) {
+        match self.repo.launch_tool(id, spec) {
             Ok(tool) => {
                 self.toast(ToastKind::Success, format!("已启动 {}", tool.name), cx);
                 self.refresh(cx);
@@ -294,6 +343,7 @@ impl ToolboxApp {
 
     fn build_form(&self, editing: Option<PortableTool>, cx: &mut Context<Self>) -> FormState {
         let name = cx.new(|cx| TextInput::new("如：7-Zip 便携版", None, cx));
+        let alias = cx.new(|cx| TextInput::new("如：7z（可留空）", None, cx));
         let exe_path = cx.new(|cx| TextInput::new(r"D:\Portable\App\app.exe", None, cx));
         let args = cx.new(|cx| TextInput::new("如：--portable（可留空）", None, cx));
         let working_dir = cx.new(|cx| TextInput::new("留空则使用程序所在目录", None, cx));
@@ -302,7 +352,7 @@ impl ToolboxApp {
         let tags = cx.new(|cx| TextInput::new("压缩, 开源, 免费", None, cx));
         let description = cx.new(|cx| TextInput::new("这个工具的用途、特点……", None, cx));
 
-        let (editing_id, icon, favorite, run_as_admin) = match editing {
+        let (editing_id, icon, favorite, run_as_admin, profiles) = match editing {
             Some(tool) => {
                 name.update(cx, |input, cx| input.set_content(tool.name.clone(), cx));
                 exe_path.update(cx, |input, cx| input.set_content(tool.exe_path.clone(), cx));
@@ -316,14 +366,34 @@ impl ToolboxApp {
                 description.update(cx, |input, cx| {
                     input.set_content(tool.description.clone(), cx)
                 });
-                (Some(tool.id), tool.icon, tool.favorite, tool.run_as_admin)
+                alias.update(cx, |input, cx| input.set_content(tool.alias.clone(), cx));
+                let profiles = tool
+                    .profiles
+                    .iter()
+                    .map(|profile| {
+                        new_profile_row(
+                            cx,
+                            profile.name.clone(),
+                            profile.args.clone(),
+                            profile.working_dir.clone(),
+                        )
+                    })
+                    .collect();
+                (
+                    Some(tool.id),
+                    tool.icon,
+                    tool.favorite,
+                    tool.run_as_admin,
+                    profiles,
+                )
             }
-            None => (None, "🧰".to_string(), false, false),
+            None => (None, "🧰".to_string(), false, false, Vec::new()),
         };
 
         FormState {
             editing_id,
             name,
+            alias,
             exe_path,
             args,
             working_dir,
@@ -331,6 +401,7 @@ impl ToolboxApp {
             version,
             tags,
             description,
+            profiles,
             icon,
             favorite,
             run_as_admin,
@@ -411,6 +482,110 @@ impl ToolboxApp {
         }
     }
 
+    // ---------- 卡片菜单 ----------
+
+    pub(crate) fn open_menu(&mut self, id: &str, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.menu = Some(ToolMenu {
+            tool_id: id.to_string(),
+            position,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// 用指定模板/管理员权限启动，并收起菜单
+    pub(crate) fn menu_launch(
+        &mut self,
+        profile: Option<usize>,
+        admin: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        self.launch_tool(
+            &menu.tool_id,
+            LaunchSpec {
+                profile,
+                force_admin: admin,
+                ..Default::default()
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn menu_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        let editing = self
+            .tools
+            .iter()
+            .find(|tool| tool.id == menu.tool_id)
+            .cloned();
+        self.open_form(editing, window, cx);
+    }
+
+    pub(crate) fn menu_reveal(&mut self, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        self.on_reveal(&menu.tool_id, cx);
+    }
+
+    pub(crate) fn menu_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        let target = self
+            .tools
+            .iter()
+            .find(|tool| tool.id == menu.tool_id)
+            .cloned();
+        if let Some(tool) = target {
+            self.request_delete(&tool, cx);
+        }
+    }
+
+    /// 复制可执行文件的绝对路径
+    pub(crate) fn menu_copy_path(&mut self, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        let Some(tool) = self.tools.iter().find(|tool| tool.id == menu.tool_id) else {
+            return;
+        };
+        let path = crate::service::resolve_tool_path(&tool.exe_path);
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            path.to_string_lossy().to_string(),
+        ));
+        self.toast(ToastKind::Success, "已复制可执行文件路径", cx);
+    }
+
+    // ---------- 启动模板编辑 ----------
+
+    pub(crate) fn add_profile(&mut self, cx: &mut Context<Self>) {
+        let row = new_profile_row(cx, String::new(), String::new(), String::new());
+        if let Some(form) = &mut self.form {
+            form.profiles.push(row);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_profile(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(form) = &mut self.form {
+            if index < form.profiles.len() {
+                form.profiles.remove(index);
+            }
+        }
+        cx.notify();
+    }
+
     // ---------- 键盘导航 ----------
 
     /// 在当前筛选结果里上下移动选中项
@@ -468,6 +643,11 @@ impl ToolboxApp {
                 }
             }
             "escape" => {
+                if self.menu.is_some() {
+                    self.menu = None;
+                    cx.notify();
+                    return;
+                }
                 if !self.search.read(cx).content().is_empty() {
                     self.search.update(cx, |input, cx| input.clear(cx));
                 }
@@ -493,13 +673,32 @@ impl ToolboxApp {
         }
     }
 
-    /// 把文件拖进窗口：识别可执行文件并打开预填好的表单
+    /// 把文件拖进窗口：拖到卡片上则以该文件为参数启动，否则识别可执行文件并打开表单
     pub(crate) fn handle_drop(
         &mut self,
         paths: &[PathBuf],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(id) = self.hover_card.take() {
+            let extra: Vec<String> = paths
+                .iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect();
+            if !extra.is_empty() && self.tools.iter().any(|tool| tool.id == id) {
+                self.launch_tool(
+                    &id,
+                    LaunchSpec {
+                        extra_args: extra,
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                self.hover_card = None;
+                cx.notify();
+                return;
+            }
+        }
         let Some(path) = paths.first().cloned() else {
             return;
         };
@@ -555,9 +754,19 @@ impl ToolboxApp {
         let form = self.form.as_ref()?;
         let input = ToolInput {
             name: form.name.read(cx).content().trim().to_string(),
+            alias: form.alias.read(cx).content().trim().to_string(),
             exe_path: form.exe_path.read(cx).content().trim().to_string(),
             args: form.args.read(cx).content().trim().to_string(),
             working_dir: form.working_dir.read(cx).content().trim().to_string(),
+            profiles: form
+                .profiles
+                .iter()
+                .map(|profile| LaunchProfile {
+                    name: profile.name.read(cx).content().trim().to_string(),
+                    args: profile.args.read(cx).content().trim().to_string(),
+                    working_dir: profile.working_dir.read(cx).content().trim().to_string(),
+                })
+                .collect(),
             icon: form.icon.clone(),
             category: form.category.read(cx).content().trim().to_string(),
             version: form.version.read(cx).content().trim().to_string(),
@@ -636,6 +845,7 @@ impl ToolboxApp {
                     return true;
                 }
                 tool.name.to_lowercase().contains(&query)
+                    || tool.alias.to_lowercase().contains(&query)
                     || tool.exe_path.to_lowercase().contains(&query)
                     || tool.description.to_lowercase().contains(&query)
                     || tool
@@ -918,9 +1128,13 @@ impl ToolboxApp {
 }
 
 impl Render for ToolboxApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let form_modal = self.form.as_ref().map(|_| self.render_form_modal(cx));
         let confirm_modal = self.confirm.as_ref().map(|_| self.render_confirm_modal(cx));
+        let tool_menu = self
+            .menu
+            .as_ref()
+            .map(|_| self.render_tool_menu(window, cx));
 
         div()
             .id("app-root")
@@ -951,6 +1165,7 @@ impl Render for ToolboxApp {
             )
             .children(form_modal)
             .children(confirm_modal)
+            .children(tool_menu)
             .child(self.render_toasts(cx))
     }
 }

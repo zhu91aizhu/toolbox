@@ -31,41 +31,35 @@ impl ToolboxApp {
                 }))
                 .child(div().flex_1())
                 .child(ui::muted("↑↓ 选择 · Enter 启动 · Ctrl+F 搜索"))
-                .child(ui::icon_btn(eid("tools", "refresh"), "⟳").on_click(
-                    cx.listener(|this, _, _, cx| this.refresh(cx)),
-                )),
+                .child(
+                    ui::icon_btn(eid("tools", "refresh"), "⟳")
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                ),
         );
 
         let categories = self.categories();
-        let mut chips = div()
-            .flex()
-            .flex_wrap()
-            .gap(px(8.))
-            .mb(px(18.))
-            .child(
-                ui::chip(
-                    eid("category", "all"),
-                    "全部".into(),
-                    Some(self.tools.len()),
-                    self.category.is_none(),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.category = None;
-                    cx.notify();
-                })),
-            );
+        let mut chips = div().flex().flex_wrap().gap(px(8.)).mb(px(18.)).child(
+            ui::chip(
+                eid("category", "all"),
+                "全部".into(),
+                Some(self.tools.len()),
+                self.category.is_none(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.category = None;
+                cx.notify();
+            })),
+        );
         for (name, count) in categories {
             let active = self.category.as_deref() == Some(name.as_str());
             let id = eid("category", &name);
             let selected = name.clone();
-            chips = chips.child(
-                ui::chip(id, name.into(), Some(count), active).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.category = Some(selected.clone());
-                        cx.notify();
-                    },
-                )),
-            );
+            chips = chips.child(ui::chip(id, name.into(), Some(count), active).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.category = Some(selected.clone());
+                    cx.notify();
+                }),
+            ));
         }
         if !self.tools.is_empty() {
             page = page.child(chips);
@@ -95,7 +89,8 @@ impl ToolboxApp {
                     .gap(px(16.))
                     .children(list.iter().map(|tool| {
                         let selected = self.selected_id.as_deref() == Some(tool.id.as_str());
-                        tool_card(tool, selected, cx)
+                        let hovered = self.hover_card.as_deref() == Some(tool.id.as_str());
+                        tool_card(tool, selected, hovered, cx)
                     })),
             );
         }

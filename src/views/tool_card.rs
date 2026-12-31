@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, div, px, rgba, rgb};
+use gpui::{AnyElement, ClickEvent, Context, Div, div, px, rgb, rgba};
 
 use crate::app::ToolboxApp;
 use crate::format::{compact_time, format_number, format_size};
@@ -19,13 +19,22 @@ fn stat_mini(glyph: &str, text: String) -> Div {
         .child(text)
 }
 
-pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxApp>) -> AnyElement {
+pub fn tool_card(
+    tool: &PortableTool,
+    selected: bool,
+    hovered: bool,
+    cx: &mut Context<ToolboxApp>,
+) -> AnyElement {
     let card_id = tool.id.clone();
     let launch_id = tool.id.clone();
     let reveal_id = tool.id.clone();
     let favorite_id = tool.id.clone();
     let edit_id = tool.id.clone();
     let delete_id = tool.id.clone();
+    let menu_id = tool.id.clone();
+    let menu_click_id = tool.id.clone();
+    let menu_hover_id = tool.id.clone();
+    let more_id = tool.id.clone();
 
     let mut tag_row = div().flex().flex_wrap().gap(px(6.));
     if !tool.version.is_empty() {
@@ -43,6 +52,13 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
     if tool.run_as_admin {
         tag_row = tag_row.child(ui::badge("管理员", theme::warning(), rgba(0xfbbf2426)));
     }
+    if !tool.profiles.is_empty() {
+        tag_row = tag_row.child(ui::badge(
+            format!("{} 套模板", tool.profiles.len()),
+            rgb(0xa5b4fc),
+            rgba(0x6366f129),
+        ));
+    }
     for tag in tool.tags.iter().take(3) {
         tag_row = tag_row.child(
             div()
@@ -57,9 +73,8 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
     }
 
     let launch_button = if tool.exists {
-        ui::btn_sm(ui::btn_primary(eid("launch", &launch_id), "▶ 启动")).on_click(
-            cx.listener(move |this, _, _, cx| this.on_launch(&launch_id, cx)),
-        )
+        ui::btn_sm(ui::btn_primary(eid("launch", &launch_id), "▶ 启动"))
+            .on_click(cx.listener(move |this, _, _, cx| this.on_launch(&launch_id, cx)))
     } else {
         let relocate_id = tool.id.clone();
         ui::btn_sm(ui::btn_ghost(eid("relocate", &relocate_id), "🔗 重新定位"))
@@ -67,14 +82,23 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
             .on_click(cx.listener(move |this, _, _, cx| this.on_relocate(&relocate_id, cx)))
     };
 
+    // 有启动模板时，启动按钮右侧提供模板选择菜单
+    let more_button = (!tool.profiles.is_empty()).then(|| {
+        ui::icon_btn(eid("menu", &more_id), "▾").on_click(cx.listener(
+            move |this, event: &ClickEvent, _, cx| {
+                this.open_menu(&menu_click_id, event.position(), cx);
+            },
+        ))
+    });
+
     let favorite_button = ui::icon_btn(
         eid("favorite", &favorite_id),
         if tool.favorite { "★" } else { "☆" },
     )
-    .when(tool.favorite, |element| element.text_color(theme::warning()))
-    .on_click(cx.listener(move |this, _, _, cx| {
-        this.on_toggle_favorite(&favorite_id, cx)
-    }));
+    .when(tool.favorite, |element| {
+        element.text_color(theme::warning())
+    })
+    .on_click(cx.listener(move |this, _, _, cx| this.on_toggle_favorite(&favorite_id, cx)));
 
     div()
         .id(eid("card", &tool.id))
@@ -100,11 +124,25 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
             this.selected_id = Some(card_id.clone());
             cx.notify();
         }))
-        .hover(|style| {
-            style
-                .border_color(rgba(0x6366f166))
-                .bg(rgba(0xffffff14))
+        // 右键或「▾」按钮弹出卡片菜单
+        .on_aux_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            this.open_menu(&menu_id, event.position(), cx);
+        }))
+        // 记录悬停的卡片：把文件拖到卡片上时作为启动参数
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            let current = this.hover_card.as_deref() == Some(menu_hover_id.as_str());
+            if *hovered && !current {
+                this.hover_card = Some(menu_hover_id.clone());
+                cx.notify();
+            } else if !*hovered && current {
+                this.hover_card = None;
+                cx.notify();
+            }
+        }))
+        .when(hovered, |element| {
+            element.border_color(rgba(0x6366f199)).bg(rgba(0xffffff14))
         })
+        .hover(|style| style.border_color(rgba(0x6366f166)).bg(rgba(0xffffff14)))
         .child(
             div()
                 .flex()
@@ -130,7 +168,14 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
                             div()
                                 .text_size(px(11.5))
                                 .text_color(theme::text3())
-                                .child(tool.category.clone()),
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(if tool.alias.is_empty() {
+                                    tool.category.clone()
+                                } else {
+                                    format!("{} · {}", tool.alias, tool.category)
+                                }),
                         ),
                 )
                 .child(
@@ -143,11 +188,8 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
                         .child(
                             ui::icon_btn(eid("edit", &edit_id), "✏️").on_click(cx.listener(
                                 move |this, _, window, cx| {
-                                    let editing = this
-                                        .tools
-                                        .iter()
-                                        .find(|tool| tool.id == edit_id)
-                                        .cloned();
+                                    let editing =
+                                        this.tools.iter().find(|tool| tool.id == edit_id).cloned();
                                     this.open_form(editing, window, cx);
                                 },
                             )),
@@ -202,9 +244,9 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
                         .child(tool.exe_path.clone()),
                 )
                 .child(
-                    ui::icon_btn(eid("reveal", &reveal_id), "📁").on_click(cx.listener(
-                        move |this, _, _, cx| this.on_reveal(&reveal_id, cx),
-                    )),
+                    ui::icon_btn(eid("reveal", &reveal_id), "📁").on_click(
+                        cx.listener(move |this, _, _, cx| this.on_reveal(&reveal_id, cx)),
+                    ),
                 ),
         )
         .child(
@@ -222,6 +264,7 @@ pub fn tool_card(tool: &PortableTool, selected: bool, cx: &mut Context<ToolboxAp
                 .child(stat_mini("🕐", compact_time(tool.last_launched_at)))
                 .child(stat_mini("💾", format_size(tool.size_mb)))
                 .child(div().flex_1())
+                .children(more_button)
                 .child(launch_button),
         )
         .into_any_element()

@@ -88,6 +88,7 @@ fn cache_icon(exe: &Path, id: &str) -> Option<String> {
 
 fn normalize_input(mut input: ToolInput) -> Result<ToolInput, String> {
     input.name = input.name.trim().to_string();
+    input.alias = input.alias.trim().to_string();
     input.exe_path = input.exe_path.trim().to_string();
     input.args = input.args.trim().to_string();
     input.working_dir = input.working_dir.trim().to_string();
@@ -100,6 +101,24 @@ fn normalize_input(mut input: ToolInput) -> Result<ToolInput, String> {
         .iter()
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
+        .collect();
+    // 空模板直接丢弃，只填了部分字段的模板补上默认名称
+    input.profiles = input
+        .profiles
+        .into_iter()
+        .filter_map(|mut profile| {
+            profile.name = profile.name.trim().to_string();
+            profile.args = profile.args.trim().to_string();
+            profile.working_dir = profile.working_dir.trim().to_string();
+            if profile.name.is_empty() && profile.args.is_empty() && profile.working_dir.is_empty()
+            {
+                return None;
+            }
+            if profile.name.is_empty() {
+                profile.name = "未命名模板".to_string();
+            }
+            Some(profile)
+        })
         .collect();
 
     if input.name.is_empty() {
@@ -242,6 +261,26 @@ fn compute_stats(all: &[PortableTool]) -> Stats {
         category_stats,
         top_tools,
         recent_tools,
+    }
+}
+
+/// 一次启动的附加选项：选哪套模板、额外参数、是否强制管理员
+#[derive(Debug, Clone, Default)]
+pub struct LaunchSpec {
+    /// 使用的启动模板下标（None 表示工具默认参数）
+    pub profile: Option<usize>,
+    /// 追加到命令行的参数，如拖到卡片上的文件路径
+    pub extra_args: Vec<String>,
+    /// 本次以管理员身份启动
+    pub force_admin: bool,
+}
+
+/// 参数里含空格时用引号包裹，避免被拆成多个参数
+fn quote_arg(arg: &str) -> String {
+    if arg.is_empty() || arg.contains([' ', '\t']) {
+        format!("\"{arg}\"")
+    } else {
+        arg.to_string()
     }
 }
 
@@ -434,9 +473,11 @@ impl AppState {
         let mut tool = PortableTool {
             id: new_id(),
             name: input.name,
+            alias: input.alias,
             exe_path: input.exe_path,
             args: input.args,
             working_dir: input.working_dir,
+            profiles: input.profiles,
             icon: input.icon,
             icon_file: None,
             category: input.category,
@@ -472,9 +513,11 @@ impl AppState {
 
         let old_exe_path = tool.exe_path.clone();
         tool.name = input.name;
+        tool.alias = input.alias;
         tool.exe_path = input.exe_path;
         tool.args = input.args;
         tool.working_dir = input.working_dir;
+        tool.profiles = input.profiles;
         tool.icon = input.icon;
         tool.category = input.category;
         tool.version = input.version;
@@ -559,7 +602,8 @@ impl AppState {
         Ok(result)
     }
 
-    pub fn launch_tool(&self, id: &str) -> Result<PortableTool, String> {
+    /// 按启动模板启动：profile 指定模板下标，extra_args 追加命令行参数（如拖入的文件）
+    pub fn launch_tool(&self, id: &str, spec: LaunchSpec) -> Result<PortableTool, String> {
         let mut tools = self.lock_tools()?;
         let tool = tools
             .iter_mut()
@@ -570,7 +614,31 @@ impl AppState {
         if !exe.is_file() {
             return Err("可执行文件不存在，可能已被移动或删除".into());
         }
-        spawn_detached(&exe, tool.run_as_admin, &tool.args, &tool.working_dir)?;
+
+        let profile = spec.profile.and_then(|index| tool.profiles.get(index));
+        let base_args = profile
+            .map(|profile| profile.args.as_str())
+            .filter(|args| !args.trim().is_empty())
+            .unwrap_or(tool.args.as_str());
+        let working_dir = profile
+            .map(|profile| profile.working_dir.as_str())
+            .filter(|dir| !dir.trim().is_empty())
+            .unwrap_or(tool.working_dir.as_str());
+
+        let mut args = base_args.trim().to_string();
+        for extra in &spec.extra_args {
+            if !args.is_empty() {
+                args.push(' ');
+            }
+            args.push_str(&quote_arg(extra));
+        }
+
+        spawn_detached(
+            &exe,
+            tool.run_as_admin || spec.force_admin,
+            &args,
+            working_dir,
+        )?;
 
         tool.launch_count += 1;
         tool.last_launched_at = Some(now_ms());

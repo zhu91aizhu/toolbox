@@ -10,6 +10,7 @@ use gpui::{
 use pinyin::ToPinyin;
 
 use crate::model::PortableTool;
+use crate::service::LaunchSpec;
 use crate::shell::{self, ShellEvent};
 use crate::store::AppState;
 use crate::text_input::TextInput;
@@ -22,11 +23,14 @@ const VISIBLE_ROWS: usize = 7;
 /// 一条可搜索的工具记录（预先算好拼音，避免每次输入都重算）
 struct Entry {
     tool: PortableTool,
+    /// 启动模板下标（None 表示使用工具默认参数）
+    profile: Option<usize>,
+    profile_name: String,
     haystack: String,
 }
 
 impl Entry {
-    fn new(tool: PortableTool) -> Self {
+    fn new(tool: PortableTool, profile: Option<usize>) -> Self {
         let full: String = tool
             .name
             .as_str()
@@ -41,9 +45,20 @@ impl Entry {
             .flatten()
             .map(|py| py.first_letter())
             .collect();
+        let profile_name = profile
+            .and_then(|index| tool.profiles.get(index))
+            .map(|profile| profile.name.clone())
+            .unwrap_or_default();
         let mut haystack = format!(
-            "{} {} {} {} {} {}",
-            tool.name, full, initials, tool.category, tool.description, tool.exe_path
+            "{} {} {} {} {} {} {} {}",
+            tool.name,
+            tool.alias,
+            full,
+            initials,
+            tool.category,
+            tool.description,
+            tool.exe_path,
+            profile_name
         );
         for tag in &tool.tags {
             haystack.push(' ');
@@ -51,6 +66,8 @@ impl Entry {
         }
         Self {
             tool,
+            profile,
+            profile_name,
             haystack: haystack.to_lowercase(),
         }
     }
@@ -147,10 +164,14 @@ impl QuickPanel {
                 .then(a.name.cmp(&b.name))
         });
         let tool_count = tools.len();
-        let mut rows: Vec<Row> = tools
-            .into_iter()
-            .map(|tool| Row::Tool(Entry::new(tool)))
-            .collect();
+        let mut rows: Vec<Row> = Vec::new();
+        for tool in tools {
+            rows.push(Row::Tool(Entry::new(tool.clone(), None)));
+            // 每套启动模板单独成行，方便直接搜到模板名
+            for index in 0..tool.profiles.len() {
+                rows.push(Row::Tool(Entry::new(tool.clone(), Some(index))));
+            }
+        }
         rows.extend(ACTIONS.iter().map(Row::Action));
 
         let search =
@@ -203,9 +224,15 @@ impl QuickPanel {
             .collect()
     }
 
-    fn launch_tool(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn launch_tool(
+        &mut self,
+        id: &str,
+        profile: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((name, exists)) = self.rows.iter().find_map(|row| match row {
-            Row::Tool(entry) if entry.tool.id == id => {
+            Row::Tool(entry) if entry.tool.id == id && entry.profile == profile => {
                 Some((entry.tool.name.clone(), entry.tool.exists))
             }
             _ => None,
@@ -217,7 +244,13 @@ impl QuickPanel {
             cx.notify();
             return;
         }
-        match self.repo.launch_tool(id) {
+        match self.repo.launch_tool(
+            id,
+            LaunchSpec {
+                profile,
+                ..Default::default()
+            },
+        ) {
             Ok(_) => window.remove_window(),
             Err(err) => {
                 self.error = Some(err);
@@ -228,7 +261,7 @@ impl QuickPanel {
 
     fn launch_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.filtered(cx).get(self.selected).map(|row| match row {
-            Row::Tool(entry) => (Some(entry.tool.id.clone()), None),
+            Row::Tool(entry) => (Some((entry.tool.id.clone(), entry.profile)), None),
             Row::Action(action) => (None, Some(action.event)),
         });
         match target {
@@ -236,7 +269,7 @@ impl QuickPanel {
                 shell::send(&**cx, event);
                 window.remove_window();
             }
-            Some((Some(id), None)) => self.launch_tool(&id, window, cx),
+            Some((Some((id, profile)), None)) => self.launch_tool(&id, profile, window, cx),
             _ => {}
         }
     }
@@ -270,6 +303,12 @@ impl QuickPanel {
     ) -> Stateful<Div> {
         let tool = entry.tool.clone();
         let id = tool.id.clone();
+        let profile = entry.profile;
+        let title = if entry.profile_name.is_empty() {
+            tool.name.clone()
+        } else {
+            format!("{} · {}", tool.name, entry.profile_name)
+        };
         let inactive_color = theme::text3();
         div()
             .id(eid("quick-row", &id))
@@ -302,7 +341,7 @@ impl QuickPanel {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
-                            .child(tool.name.clone()),
+                            .child(title.clone()),
                     )
                     .child(
                         div()
@@ -329,7 +368,7 @@ impl QuickPanel {
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected = index;
-                this.launch_tool(&id, window, cx);
+                this.launch_tool(&id, profile, window, cx);
             }))
     }
 

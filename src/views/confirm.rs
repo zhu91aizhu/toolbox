@@ -45,12 +45,14 @@ impl ToolboxApp {
                     .child("删除工具"),
             )
             .child(div().flex_1())
-            .child(ui::icon_btn(eid("confirm", "close"), "✕").on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.confirm = None;
-                    cx.notify();
-                },
-            )));
+            .child(
+                ui::icon_btn(eid("confirm", "close"), "✕").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.confirm = None;
+                        cx.notify();
+                    },
+                )),
+            );
 
         let footer = div()
             .flex()
@@ -61,12 +63,14 @@ impl ToolboxApp {
             .py(px(18.))
             .border_t_1()
             .border_color(theme::border())
-            .child(ui::btn_ghost(eid("confirm", "cancel"), "取消").on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.confirm = None;
-                    cx.notify();
-                },
-            )))
+            .child(
+                ui::btn_ghost(eid("confirm", "cancel"), "取消").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.confirm = None;
+                        cx.notify();
+                    },
+                )),
+            )
             .child(
                 ui::btn_danger(eid("confirm", "delete"), "删除")
                     .on_click(cx.listener(|this, _, _, cx| this.confirm_delete(cx))),
