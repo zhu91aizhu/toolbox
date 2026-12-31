@@ -161,6 +161,26 @@ impl ToolboxApp {
                 ),
         );
 
+        page = page.child(
+            ui::panel()
+                .mb(px(16.))
+                .child(ui::panel_title(
+                    "⚡",
+                    "快捷启动",
+                    Some("随时召唤的搜索面板".to_string()),
+                ))
+                .child(settings_row(
+                    "全局快捷键",
+                    "在任意程序中按下即可呼出快速启动面板：输入名称或拼音首字母检索，↑↓ 选择，Enter 启动，Esc 或点击面板外关闭。",
+                    ui::badge("Alt + Space", theme::accent_text(), rgba(0x6366f129)),
+                ))
+                .child(settings_row(
+                    "单实例运行",
+                    "重复打开程序不会再起第二个进程，而是把已运行的窗口切到前台。",
+                    ui::badge("已启用", theme::success(), rgba(0x34d39922)),
+                )),
+        );
+
         page.child(
             ui::panel()
                 .child(ui::panel_title("ℹ", "关于", None))

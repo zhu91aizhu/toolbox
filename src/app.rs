@@ -156,10 +156,9 @@ pub struct ToolboxApp {
 }
 
 impl ToolboxApp {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(repo: Arc<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
-        let repo = Arc::new(AppState::load());
         let (tools, stats) = match repo.load_overview() {
             Ok(overview) => (overview.tools, Some(overview.stats)),
             Err(_) => (Vec::new(), None),
