@@ -12,6 +12,7 @@ pub fn tool_row(
     tool: &PortableTool,
     selected: bool,
     hovered: bool,
+    duplicate: bool,
     cx: &mut Context<ToolboxApp>,
 ) -> AnyElement {
     let select_id = tool.id.clone();
@@ -52,6 +53,12 @@ pub fn tool_row(
     .on_click(cx.listener(move |this, _, _, cx| this.on_toggle_favorite(&favorite_id, cx)));
 
     let mut tag_row = div().flex().items_center().flex_none().gap(px(6.));
+    if !tool.exists {
+        tag_row = tag_row.child(ui::badge("缺失", theme::danger(), rgba(0xf8717126)));
+    }
+    if duplicate {
+        tag_row = tag_row.child(ui::badge("重复", theme::warning(), rgba(0xfbbf2430)));
+    }
     for tag in tool.tags.iter().take(3) {
         tag_row = tag_row.child(
             div()
@@ -210,6 +217,7 @@ pub fn tool_card(
     tool: &PortableTool,
     selected: bool,
     hovered: bool,
+    duplicate: bool,
     cx: &mut Context<ToolboxApp>,
 ) -> AnyElement {
     let card_id = tool.id.clone();
@@ -236,6 +244,9 @@ pub fn tool_card(
     } else {
         ui::badge("文件缺失", theme::danger(), rgba(0xf8717126))
     });
+    if duplicate {
+        tag_row = tag_row.child(ui::badge("重复", theme::warning(), rgba(0xfbbf2430)));
+    }
     if tool.run_as_admin {
         tag_row = tag_row.child(ui::badge("管理员", theme::warning(), rgba(0xfbbf2426)));
     }

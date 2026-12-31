@@ -63,6 +63,19 @@ pub struct ToolCollection {
     pub tool_ids: Vec<String>,
 }
 
+/// 一次启动记录（启动历史时间线用）
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRecord {
+    /// 启动时刻（毫秒时间戳）
+    pub stamp_ms: u64,
+    pub tool_id: String,
+    pub tool_name: String,
+    /// 使用了哪套启动模板（默认参数时为 None）
+    #[serde(default)]
+    pub profile: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -74,6 +87,8 @@ pub struct AppSettings {
     pub autostart: bool,
     /// 自定义集合
     pub collections: Vec<ToolCollection>,
+    /// 启动历史（新的在前，最多保留 200 条）
+    pub launch_history: Vec<LaunchRecord>,
 }
 
 impl Default for AppSettings {
@@ -83,9 +98,13 @@ impl Default for AppSettings {
             close_to_tray: true,
             autostart: false,
             collections: Vec::new(),
+            launch_history: Vec::new(),
         }
     }
 }
+
+/// 启动历史最多保留条数
+const LAUNCH_HISTORY_LIMIT: usize = 200;
 
 /// 与 data/tools.json 同级的 settings.json
 pub fn file() -> PathBuf {
@@ -161,4 +180,20 @@ pub fn update(cx: &App, mutate: impl FnOnce(&mut AppSettings)) -> Result<AppSett
     save(&next)?;
     shared.autostart.store(next.autostart, Ordering::Relaxed);
     Ok(next)
+}
+
+/// 记录一次启动（时间线），写入失败时静默忽略（不影响启动流程）
+pub fn record_launch(cx: &App, tool_id: &str, tool_name: &str, profile: Option<String>) {
+    let _ = update(cx, |settings| {
+        settings.launch_history.insert(
+            0,
+            LaunchRecord {
+                stamp_ms: store::now_ms(),
+                tool_id: tool_id.to_string(),
+                tool_name: tool_name.to_string(),
+                profile,
+            },
+        );
+        settings.launch_history.truncate(LAUNCH_HISTORY_LIMIT);
+    });
 }

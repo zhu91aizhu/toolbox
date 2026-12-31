@@ -812,10 +812,11 @@ impl AppState {
     }
 
     /// 整组启动：逐个拉起并统计成功/失败，最后只落盘一次
-    pub fn launch_many(&self, ids: &[String]) -> Result<(usize, Vec<String>), String> {
+    /// 返回（成功启动的工具名列表，失败信息列表）
+    pub fn launch_many(&self, ids: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
         let mut tools = self.lock_tools()?;
         let now = now_ms();
-        let mut launched = 0;
+        let mut launched: Vec<String> = Vec::new();
         let mut errors: Vec<String> = Vec::new();
         for tool in tools.iter_mut() {
             if !ids.iter().any(|id| id == &tool.id) {
@@ -836,12 +837,12 @@ impl AppState {
                     tool.launch_count += 1;
                     tool.last_launched_at = Some(now);
                     tool.updated_at = now;
-                    launched += 1;
+                    launched.push(tool.name.clone());
                 }
                 Err(err) => errors.push(format!("{}：{err}", tool.name)),
             }
         }
-        if launched > 0 {
+        if !launched.is_empty() {
             self.persist(&tools)?;
         }
         Ok((launched, errors))
@@ -881,6 +882,52 @@ impl AppState {
         Ok(tools.len())
     }
 
+    /// 导出指定 id 的工具（用于「导出选中」）
+    pub fn export_selected(&self, ids: &[String], path: &str) -> Result<usize, String> {
+        let tools = self.lock_tools()?;
+        let selected: Vec<PortableTool> = tools
+            .iter()
+            .filter(|tool| ids.iter().any(|id| id == &tool.id))
+            .cloned()
+            .collect();
+        if selected.is_empty() {
+            return Err("没有可导出的工具".into());
+        }
+        let json = store::serialize_tools(&selected)?;
+        fs::write(path, json).map_err(|e| format!("导出失败: {e}"))?;
+        Ok(selected.len())
+    }
+
+    /// 导出为 CSV（Excel 可直接打开）
+    pub fn export_csv(&self, path: &str) -> Result<usize, String> {
+        let tools = self.lock_tools()?;
+        let mut out = String::new();
+        out.push_str(
+            "名称,别名,分类,可执行文件路径,版本,体积MB,标签,启动次数,最近启动,收藏,管理员\n",
+        );
+        for tool in tools.iter() {
+            let last = tool
+                .last_launched_at
+                .map(|ms| crate::format::date_time(Some(ms)))
+                .unwrap_or_default();
+            out.push_str(&csv_line(&[
+                &tool.name,
+                &tool.alias,
+                &tool.category,
+                &tool.exe_path,
+                &tool.version,
+                &format!("{:.2}", tool.size_mb),
+                &tool.tags.join("|"),
+                &tool.launch_count.to_string(),
+                &last,
+                if tool.favorite { "是" } else { "否" },
+                if tool.run_as_admin { "是" } else { "否" },
+            ]));
+        }
+        fs::write(path, out).map_err(|e| format!("导出失败: {e}"))?;
+        Ok(tools.len())
+    }
+
     pub fn import_data(&self, path: &str) -> Result<usize, String> {
         let content = fs::read_to_string(path).map_err(|e| format!("读取文件失败: {e}"))?;
         let imported = store::parse_tools(&content)?;
@@ -901,4 +948,56 @@ impl AppState {
         self.persist(&tools)?;
         Ok(added)
     }
+
+    /// 覆盖导入：清空现有数据后写入导入内容（导入前会自动快照，可反悔）
+    pub fn import_data_replace(&self, path: &str) -> Result<usize, String> {
+        let content = fs::read_to_string(path).map_err(|e| format!("读取文件失败: {e}"))?;
+        let mut imported = store::parse_tools(&content)?;
+
+        let mut tools = self.lock_tools()?;
+        for tool in imported.iter_mut() {
+            tool.exe_path = to_stored_path(&tool.exe_path);
+            tool.exists = resolve_tool_path(&tool.exe_path).is_file();
+        }
+        let count = imported.len();
+        *tools = imported;
+        self.persist(&tools)?;
+        Ok(count)
+    }
+}
+
+/// CSV 单元格转义：含逗号/引号/换行时用双引号包裹
+fn csv_line(fields: &[&str]) -> String {
+    let mut line = String::new();
+    for (idx, field) in fields.iter().enumerate() {
+        if idx > 0 {
+            line.push(',');
+        }
+        if field.contains([',', '"', '\n', '\r']) {
+            line.push('"');
+            line.push_str(&field.replace('"', "\"\""));
+            line.push('"');
+        } else {
+            line.push_str(field);
+        }
+    }
+    line.push('\n');
+    line
+}
+
+/// 按可执行文件路径（忽略大小写）分组，返回数量 > 1 的重复组
+pub fn duplicate_groups(tools: &[PortableTool]) -> Vec<Vec<PortableTool>> {
+    let mut map: HashMap<String, Vec<PortableTool>> = HashMap::new();
+    for tool in tools {
+        let key = resolve_tool_path(&tool.exe_path)
+            .to_string_lossy()
+            .to_lowercase();
+        map.entry(key).or_default().push(tool.clone());
+    }
+    let mut groups: Vec<Vec<PortableTool>> = map
+        .into_values()
+        .filter(|group| group.len() > 1)
+        .collect();
+    groups.sort_by(|a, b| b.len().cmp(&a.len()));
+    groups
 }

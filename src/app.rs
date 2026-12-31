@@ -24,6 +24,7 @@ pub enum PageId {
     Dashboard,
     Tools,
     Stats,
+    Diagnostics,
     Settings,
 }
 
@@ -33,6 +34,7 @@ impl PageId {
             PageId::Dashboard => ("仪表盘", "便携软件库总览与最近动态"),
             PageId::Tools => ("工具库", "登记、检索并启动你的便携软件"),
             PageId::Stats => ("数据统计", "使用行为与数据构成分析"),
+            PageId::Diagnostics => ("诊断", "重复检测、失效路径与运行环境信息"),
             PageId::Settings => ("设置", "数据备份、快捷键与系统集成"),
         }
     }
@@ -122,8 +124,18 @@ pub struct ToolMenu {
     pub position: Point<Pixels>,
 }
 
+/// 确认弹窗的用途
+#[derive(Clone)]
+pub enum ConfirmKind {
+    /// 删除工具记录
+    Delete,
+    /// 覆盖导入（清空现有数据）
+    ReplaceImport { path: String },
+}
+
 pub struct ConfirmState {
-    /// 待删除的工具 id（支持批量）
+    pub kind: ConfirmKind,
+    /// 待删除的工具 id（支持批量）；覆盖导入时为空
     pub ids: Vec<String>,
     /// 弹窗里展示的对象名称
     pub label: String,
@@ -354,8 +366,13 @@ impl ToolboxApp {
 
     /// 按附加选项启动工具并给出反馈
     pub(crate) fn launch_tool(&mut self, id: &str, spec: LaunchSpec, cx: &mut Context<Self>) {
+        let profile_index = spec.profile;
         match self.repo.launch_tool(id, spec) {
             Ok(tool) => {
+                let profile_name = profile_index
+                    .and_then(|index| tool.profiles.get(index))
+                    .map(|profile| profile.name.clone());
+                crate::settings::record_launch(&**cx, &tool.id, &tool.name, profile_name);
                 self.toast(ToastKind::Success, format!("已启动 {}", tool.name), cx);
                 self.refresh(cx);
             }
@@ -378,6 +395,7 @@ impl ToolboxApp {
 
     pub(crate) fn request_delete(&mut self, tool: &PortableTool, cx: &mut Context<Self>) {
         self.confirm = Some(ConfirmState {
+            kind: ConfirmKind::Delete,
             ids: vec![tool.id.clone()],
             label: format!("「{}」", tool.name),
         });
@@ -401,27 +419,49 @@ impl ToolboxApp {
         } else {
             format!("选中的 {} 个工具", ids.len())
         };
-        self.confirm = Some(ConfirmState { ids, label });
+        self.confirm = Some(ConfirmState {
+            kind: ConfirmKind::Delete,
+            ids,
+            label,
+        });
         cx.notify();
     }
 
-    pub(crate) fn confirm_delete(&mut self, cx: &mut Context<Self>) {
+    /// 确认弹窗的提交动作：删除或覆盖导入
+    pub(crate) fn confirm_action(&mut self, cx: &mut Context<Self>) {
         let Some(target) = self.confirm.take() else {
             return;
         };
-        let many = target.ids.len() > 1;
-        match self.repo.delete_many(&target.ids) {
-            Ok(count) => {
-                let text = if many {
-                    format!("已删除 {count} 条工具记录")
-                } else {
-                    format!("已删除{}", target.label)
-                };
-                self.selection.clear();
-                self.toast(ToastKind::Success, text, cx);
-                self.refresh(cx);
+        match target.kind {
+            ConfirmKind::Delete => {
+                let many = target.ids.len() > 1;
+                match self.repo.delete_many(&target.ids) {
+                    Ok(count) => {
+                        let text = if many {
+                            format!("已删除 {count} 条工具记录")
+                        } else {
+                            format!("已删除{}", target.label)
+                        };
+                        self.selection.clear();
+                        self.toast(ToastKind::Success, text, cx);
+                        self.refresh(cx);
+                    }
+                    Err(err) => self.toast(ToastKind::Error, err, cx),
+                }
             }
-            Err(err) => self.toast(ToastKind::Error, err, cx),
+            ConfirmKind::ReplaceImport { path } => {
+                match self.repo.import_data_replace(&path) {
+                    Ok(count) => {
+                        self.toast(
+                            ToastKind::Success,
+                            format!("覆盖导入完成，现有 {count} 条记录"),
+                            cx,
+                        );
+                        self.refresh(cx);
+                    }
+                    Err(err) => self.toast(ToastKind::Error, err, cx),
+                }
+            }
         }
     }
 
@@ -742,9 +782,18 @@ impl ToolboxApp {
             return;
         }
         match self.repo.launch_many(&ids) {
-            Ok((count, errors)) => {
-                if count > 0 {
-                    self.toast(ToastKind::Success, format!("已启动 {count} 个工具"), cx);
+            Ok((launched, errors)) => {
+                if !launched.is_empty() {
+                    self.toast(
+                        ToastKind::Success,
+                        format!("已启动 {} 个工具", launched.len()),
+                        cx,
+                    );
+                    for name in &launched {
+                        if let Some(tool) = self.tools.iter().find(|tool| &tool.name == name) {
+                            crate::settings::record_launch(&**cx, &tool.id, name, None);
+                        }
+                    }
                 }
                 if !errors.is_empty() {
                     let text = format!("{} 个启动失败：{}", errors.len(), errors.join("；"));
@@ -1060,13 +1109,18 @@ impl ToolboxApp {
             return;
         }
         match self.repo.launch_many(&collection.tool_ids) {
-            Ok((count, errors)) => {
-                if count > 0 {
+            Ok((launched, errors)) => {
+                if !launched.is_empty() {
                     self.toast(
                         ToastKind::Success,
-                        format!("已启动集合「{}」中的 {count} 个工具", collection.name),
+                        format!("已启动集合「{}」中的 {} 个工具", collection.name, launched.len()),
                         cx,
                     );
+                    for name in &launched {
+                        if let Some(tool) = self.tools.iter().find(|tool| &tool.name == name) {
+                            crate::settings::record_launch(&**cx, &tool.id, name, None);
+                        }
+                    }
                 }
                 if !errors.is_empty() {
                     let text = format!("{} 个启动失败：{}", errors.len(), errors.join("；"));
@@ -1325,6 +1379,41 @@ impl ToolboxApp {
         }
     }
 
+    /// 导出当前多选的工具为 JSON
+    pub(crate) fn export_selection(&mut self, cx: &mut Context<Self>) {
+        let ids = self.target_ids();
+        if ids.is_empty() {
+            self.toast(ToastKind::Info, "请先选中要导出的工具", cx);
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name("mzxtoolbox-selection.json")
+            .add_filter("JSON", &["json"])
+            .save_file()
+        else {
+            return;
+        };
+        match self.repo.export_selected(&ids, &path.to_string_lossy()) {
+            Ok(count) => self.toast(ToastKind::Success, format!("已导出 {count} 条记录"), cx),
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
+    /// 导出全部工具为 CSV
+    pub(crate) fn export_csv(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name("mzxtoolbox.csv")
+            .add_filter("CSV", &["csv"])
+            .save_file()
+        else {
+            return;
+        };
+        match self.repo.export_csv(&path.to_string_lossy()) {
+            Ok(count) => self.toast(ToastKind::Success, format!("已导出 {count} 条记录到 CSV"), cx),
+            Err(err) => self.toast(ToastKind::Error, err, cx),
+        }
+    }
+
     pub(crate) fn import_data(&mut self, cx: &mut Context<Self>) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("JSON", &["json"])
@@ -1343,6 +1432,24 @@ impl ToolboxApp {
             }
             Err(err) => self.toast(ToastKind::Error, err, cx),
         }
+    }
+
+    /// 覆盖导入：清空现有数据后写入导入内容（导入前自动快照）
+    pub(crate) fn import_data_replace(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("JSON", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.confirm = Some(ConfirmState {
+            kind: ConfirmKind::ReplaceImport {
+                path: path.to_string_lossy().to_string(),
+            },
+            ids: Vec::new(),
+            label: "覆盖导入".to_string(),
+        });
+        cx.notify();
     }
 
     // ---------- 查询 ----------
@@ -1433,6 +1540,24 @@ impl ToolboxApp {
         list
     }
 
+    /// 重复工具分组（按可执行文件路径，忽略大小写）
+    pub(crate) fn duplicate_groups(&self) -> Vec<Vec<PortableTool>> {
+        crate::service::duplicate_groups(&self.tools)
+    }
+
+    /// 是否属于某个重复组（用于卡片「重复」标记）
+    pub(crate) fn is_duplicate(&self, id: &str) -> bool {
+        self.duplicate_groups()
+            .iter()
+            .flatten()
+            .any(|tool| tool.id == id)
+    }
+
+    /// 启动历史（新的在前）
+    pub(crate) fn launch_history(&self, cx: &Context<Self>) -> Vec<settings::LaunchRecord> {
+        settings::snapshot(&**cx).launch_history
+    }
+
     // ---------- 界面骨架 ----------
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
@@ -1440,6 +1565,7 @@ impl ToolboxApp {
             (PageId::Dashboard, "📊", "仪表盘"),
             (PageId::Tools, "📦", "工具库"),
             (PageId::Stats, "📈", "数据统计"),
+            (PageId::Diagnostics, "🩺", "诊断"),
             (PageId::Settings, "⚙️", "设置"),
         ];
         let missing = self.stats.as_ref().map(|s| s.missing_count).unwrap_or(0);
@@ -1609,6 +1735,7 @@ impl ToolboxApp {
             PageId::Dashboard => self.render_dashboard(cx),
             PageId::Tools => self.render_tools_page(cx),
             PageId::Stats => self.render_stats_page(cx),
+            PageId::Diagnostics => self.render_diagnostics_page(cx),
             PageId::Settings => self.render_settings_page(cx),
         };
         div()

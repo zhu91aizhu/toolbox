@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, KeyDownEvent, div, px, rgba};
 
-use crate::app::ToolboxApp;
+use crate::app::{ConfirmKind, ToolboxApp};
 use crate::theme;
 use crate::ui::{self, eid};
 
@@ -10,10 +10,22 @@ impl ToolboxApp {
         let Some(target) = &self.confirm else {
             return div().into_any_element();
         };
-        let message = format!(
-            "确定要删除{}吗？此操作只会移除记录，不会删除磁盘上的文件。",
-            target.label
-        );
+        let (title, message, confirm_label) = match &target.kind {
+            ConfirmKind::Delete => (
+                "删除工具",
+                format!(
+                    "确定要删除{}吗？此操作只会移除记录，不会删除磁盘上的文件。",
+                    target.label
+                ),
+                "删除",
+            ),
+            ConfirmKind::ReplaceImport { .. } => (
+                "覆盖导入",
+                "确定要用所选文件覆盖当前全部工具记录吗？覆盖前会自动备份当前数据，可随时恢复。"
+                    .to_string(),
+                "覆盖导入",
+            ),
+        };
 
         let head = div()
             .flex()
@@ -42,7 +54,7 @@ impl ToolboxApp {
                 div()
                     .text_size(px(16.))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child("删除工具"),
+                    .child(title),
             )
             .child(div().flex_1())
             .child(
@@ -72,8 +84,8 @@ impl ToolboxApp {
                 )),
             )
             .child(
-                ui::btn_danger(eid("confirm", "delete"), "删除")
-                    .on_click(cx.listener(|this, _, _, cx| this.confirm_delete(cx))),
+                ui::btn_danger(eid("confirm", "ok"), confirm_label)
+                    .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
             );
 
         div()

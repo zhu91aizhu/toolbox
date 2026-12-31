@@ -118,10 +118,22 @@ impl ToolboxApp {
                         .on_click(cx.listener(|this, _, _, cx| this.export_data(cx))),
                 ))
                 .child(settings_row(
-                    "导入数据",
+                    "导出 CSV",
+                    "将全部工具导出为 CSV 表格，可用 Excel 打开查看。",
+                    ui::btn_ghost(eid("settings", "export-csv"), "⬇ 导出 CSV")
+                        .on_click(cx.listener(|this, _, _, cx| this.export_csv(cx))),
+                ))
+                .child(settings_row(
+                    "导入数据（合并）",
                     "从备份文件恢复工具记录，相同 ID 的记录会自动跳过，不会覆盖现有数据。",
                     ui::btn_ghost(eid("settings", "import"), "⬆ 导入 JSON")
                         .on_click(cx.listener(|this, _, _, cx| this.import_data(cx))),
+                ))
+                .child(settings_row(
+                    "导入数据（覆盖）",
+                    "用所选文件完全替换当前记录，覆盖前会自动备份现有数据。",
+                    ui::btn_ghost(eid("settings", "import-replace"), "⬆ 覆盖导入")
+                        .on_click(cx.listener(|this, _, _, cx| this.import_data_replace(cx))),
                 )),
         );
 

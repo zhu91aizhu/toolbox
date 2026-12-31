@@ -198,12 +198,74 @@ impl ToolboxApp {
             ));
         }
 
-        page.child(
+        page = page.child(
             div()
                 .flex()
                 .gap(px(16.))
+                .mb(px(16.))
                 .child(recent_panel)
                 .child(category_panel),
-        )
+        );
+
+        // 启动时间线：按时间倒序展示每一次启动
+        let history = self.launch_history(cx);
+        let mut timeline = ui::panel().child(ui::panel_title(
+            "🕰",
+            "启动时间线",
+            Some(if history.is_empty() {
+                "暂无记录".to_string()
+            } else {
+                format!("最近 {} 次", history.len().min(20))
+            }),
+        ));
+        if history.is_empty() {
+            timeline = timeline.child(ui::muted("启动任意工具后，这里会按时间记录每一次启动。"));
+        } else {
+            for record in history.iter().take(20) {
+                let mut row = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .py(px(8.))
+                    .border_b_1()
+                    .border_color(rgba(0xffffff0d))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(8.))
+                            .h(px(8.))
+                            .rounded(px(999.))
+                            .bg(theme::accent()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(150.))
+                            .font_family(theme::MONO_FAMILY)
+                            .text_size(px(11.))
+                            .text_color(theme::text3())
+                            .child(crate::format::date_time(Some(record.stamp_ms))),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .text_size(px(13.))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(record.tool_name.clone()),
+                    );
+                if let Some(profile) = &record.profile {
+                    row = row.child(ui::badge(
+                        format!("模板·{profile}"),
+                        rgb(0xa5b4fc),
+                        rgba(0x6366f129),
+                    ));
+                }
+                timeline = timeline.child(row);
+            }
+        }
+        page.child(timeline)
     }
 }

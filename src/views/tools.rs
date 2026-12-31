@@ -48,7 +48,8 @@ impl ToolboxApp {
                         let selected = self.is_selected(&tool.id)
                             || self.selected_id.as_deref() == Some(tool.id.as_str());
                         let hovered = self.hover_card.as_deref() == Some(tool.id.as_str());
-                        tool_card(tool, selected, hovered, cx)
+                        let duplicate = self.is_duplicate(&tool.id);
+                        tool_card(tool, selected, hovered, duplicate, cx)
                     })),
             );
         } else {
@@ -61,7 +62,8 @@ impl ToolboxApp {
                         let selected = self.is_selected(&tool.id)
                             || self.selected_id.as_deref() == Some(tool.id.as_str());
                         let hovered = self.hover_card.as_deref() == Some(tool.id.as_str());
-                        tool_row(tool, selected, hovered, cx)
+                        let duplicate = self.is_duplicate(&tool.id);
+                        tool_row(tool, selected, hovered, duplicate, cx)
                     })),
             );
         }
@@ -357,6 +359,11 @@ impl ToolboxApp {
                     cx.listener(|this, _, window, cx| {
                         this.open_prompt(PromptKind::NewCollection, window, cx)
                     }),
+                ),
+            )
+            .child(
+                ui::btn_sm(ui::btn_ghost(eid("batch", "export"), "⬇ 导出选中")).on_click(
+                    cx.listener(|this, _, _, cx| this.export_selection(cx)),
                 ),
             )
             .child(div().flex_1())
