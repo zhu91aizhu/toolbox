@@ -157,10 +157,12 @@ fn decorate_all(tools: &mut [PortableTool]) {
     for _ in 0..workers {
         let job_rx = Arc::clone(&job_rx);
         let res_tx = res_tx.clone();
-        std::thread::spawn(move || loop {
-            let job = job_rx.lock().ok().and_then(|rx| rx.recv().ok());
-            let Some((idx, path)) = job else { break };
-            let _ = res_tx.send((idx, path.is_file()));
+        std::thread::spawn(move || {
+            loop {
+                let job = job_rx.lock().ok().and_then(|rx| rx.recv().ok());
+                let Some((idx, path)) = job else { break };
+                let _ = res_tx.send((idx, path.is_file()));
+            }
         });
     }
     drop(res_tx);
@@ -218,11 +220,8 @@ fn compute_stats(all: &[PortableTool]) -> Stats {
     let mut category_stats: Vec<CategoryStat> = category_map.into_values().collect();
     category_stats.sort_by(|a, b| b.count.cmp(&a.count).then(b.launches.cmp(&a.launches)));
 
-    let mut top_tools: Vec<PortableTool> = all
-        .iter()
-        .filter(|t| t.launch_count > 0)
-        .cloned()
-        .collect();
+    let mut top_tools: Vec<PortableTool> =
+        all.iter().filter(|t| t.launch_count > 0).cloned().collect();
     top_tools.sort_by(|a, b| b.launch_count.cmp(&a.launch_count));
     top_tools.truncate(6);
 
@@ -248,12 +247,7 @@ fn compute_stats(all: &[PortableTool]) -> Stats {
 
 /// 启动工具：elevated 时以管理员权限运行（ShellExecuteW "runas"，触发 UAC 提示）
 #[cfg(windows)]
-fn spawn_detached(
-    exe: &Path,
-    elevated: bool,
-    args: &str,
-    working_dir: &str,
-) -> Result<(), String> {
+fn spawn_detached(exe: &Path, elevated: bool, args: &str, working_dir: &str) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
 
     #[allow(non_snake_case)]
@@ -286,7 +280,9 @@ fn spawn_detached(
     };
     // 未指定工作目录时沿用可执行文件所在目录
     let dir = if working_dir.trim().is_empty() {
-        exe.parent().map(|p| wide(p.as_os_str())).unwrap_or_default()
+        exe.parent()
+            .map(|p| wide(p.as_os_str()))
+            .unwrap_or_default()
     } else {
         wide(std::ffi::OsStr::new(working_dir))
     };
@@ -390,6 +386,29 @@ fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("打开位置失败: {e}"))
+}
+
+/// 在系统文件管理器中打开数据目录
+pub fn open_data_dir() -> Result<(), String> {
+    let dir = store::resolve_data_file()
+        .parent()
+        .map(|dir| dir.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("explorer");
+    #[cfg(not(windows))]
+    let mut command = std::process::Command::new(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    });
+
+    command
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开数据目录失败: {e}"))
 }
 
 impl AppState {

@@ -30,7 +30,7 @@ impl PageId {
             PageId::Dashboard => ("仪表盘", "便携软件库总览与最近动态"),
             PageId::Tools => ("工具库", "登记、检索并启动你的便携软件"),
             PageId::Stats => ("数据统计", "使用行为与数据构成分析"),
-            PageId::Settings => ("设置", "数据备份、导入与应用信息"),
+            PageId::Settings => ("设置", "数据备份、快捷键与系统集成"),
         }
     }
 }
@@ -128,7 +128,8 @@ fn prefill_from_exe(form: &FormState, path: &Path, cx: &mut Context<ToolboxApp>)
             .update(cx, |input, cx| input.set_content(description, cx));
     }
     if name_empty && !name.trim().is_empty() {
-        form.name.update(cx, |input, cx| input.set_content(name, cx));
+        form.name
+            .update(cx, |input, cx| input.set_content(name, cx));
     }
     if version_empty && !version.trim().is_empty() {
         form.version
@@ -164,13 +165,15 @@ impl ToolboxApp {
             Err(_) => (Vec::new(), None),
         };
         let data_path = repo.data_file_path();
-        let search = cx.new(|cx| {
-            TextInput::new("搜索名称、路径、描述或标签…", Some("🔍".into()), cx)
-        });
+        let search =
+            cx.new(|cx| TextInput::new("搜索名称、路径、描述或标签…", Some("🔍".into()), cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
 
+        // 从托盘/快速面板唤起时可能指定了要落到的页面
+        let page = crate::shell::take_pending_page(&**cx).unwrap_or(PageId::Dashboard);
+
         Self {
-            page: PageId::Dashboard,
+            page,
             tools,
             stats,
             repo,
@@ -304,21 +307,16 @@ impl ToolboxApp {
                 name.update(cx, |input, cx| input.set_content(tool.name.clone(), cx));
                 exe_path.update(cx, |input, cx| input.set_content(tool.exe_path.clone(), cx));
                 args.update(cx, |input, cx| input.set_content(tool.args.clone(), cx));
-                working_dir.update(cx, |input, cx| input.set_content(tool.working_dir.clone(), cx));
+                working_dir.update(cx, |input, cx| {
+                    input.set_content(tool.working_dir.clone(), cx)
+                });
                 category.update(cx, |input, cx| input.set_content(tool.category.clone(), cx));
                 version.update(cx, |input, cx| input.set_content(tool.version.clone(), cx));
-                tags.update(cx, |input, cx| {
-                    input.set_content(tool.tags.join(", "), cx)
-                });
+                tags.update(cx, |input, cx| input.set_content(tool.tags.join(", "), cx));
                 description.update(cx, |input, cx| {
                     input.set_content(tool.description.clone(), cx)
                 });
-                (
-                    Some(tool.id),
-                    tool.icon,
-                    tool.favorite,
-                    tool.run_as_admin,
-                )
+                (Some(tool.id), tool.icon, tool.favorite, tool.run_as_admin)
             }
             None => (None, "🧰".to_string(), false, false),
         };
@@ -391,8 +389,8 @@ impl ToolboxApp {
         let Some(tool) = self.tools.iter().find(|tool| tool.id == id).cloned() else {
             return;
         };
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter("可执行文件", &["exe", "bat", "cmd", "com", "msc"]);
+        let mut dialog =
+            rfd::FileDialog::new().add_filter("可执行文件", &["exe", "bat", "cmd", "com", "msc"]);
         let old = crate::service::resolve_tool_path(&tool.exe_path);
         if let Some(dir) = old.parent().filter(|dir| dir.is_dir()) {
             dialog = dialog.set_directory(dir);
@@ -461,9 +459,10 @@ impl ToolboxApp {
             "up" if self.page == PageId::Tools => self.move_selection(-1, cx),
             "down" if self.page == PageId::Tools => self.move_selection(1, cx),
             "enter" if self.page == PageId::Tools => {
-                let target = self.selected_id.clone().filter(|id| {
-                    self.tools.iter().any(|tool| &tool.id == id && tool.exists)
-                });
+                let target = self
+                    .selected_id
+                    .clone()
+                    .filter(|id| self.tools.iter().any(|tool| &tool.id == id && tool.exists));
                 if let Some(id) = target {
                     self.on_launch(&id, cx);
                 }
@@ -832,9 +831,8 @@ impl ToolboxApp {
                     ),
             )
             .child(
-                ui::btn_primary(eid("header", "add"), "＋ 添加工具").on_click(
-                    cx.listener(|this, _, window, cx| this.open_form(None, window, cx)),
-                ),
+                ui::btn_primary(eid("header", "add"), "＋ 添加工具")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_form(None, window, cx))),
             )
     }
 
@@ -935,11 +933,9 @@ impl Render for ToolboxApp {
             .text_color(theme::text())
             .text_size(px(14.))
             .track_focus(&self.focus_handle)
-            .on_drop(cx.listener(
-                |this, paths: &ExternalPaths, window, cx| {
-                    this.handle_drop(paths.paths(), window, cx)
-                },
-            ))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.handle_drop(paths.paths(), window, cx)
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.handle_key(event, window, cx)
             }))

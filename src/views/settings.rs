@@ -1,8 +1,9 @@
 use gpui::prelude::*;
 use gpui::{Context, Div, IntoElement, div, px, rgba};
 
-use crate::app::ToolboxApp;
+use crate::app::{ToastKind, ToolboxApp};
 use crate::format::{date_time, format_number};
+use crate::settings;
 use crate::theme;
 use crate::ui::{self, eid};
 
@@ -36,7 +37,69 @@ fn settings_row(name: &str, desc: &str, action: impl IntoElement) -> Div {
         .child(action)
 }
 
+fn switch(id: gpui::ElementId, on: bool) -> gpui::Stateful<Div> {
+    ui::btn_ghost(
+        id,
+        if on {
+            "已开启 · 点击关闭"
+        } else {
+            "已关闭 · 点击开启"
+        },
+    )
+}
+
 impl ToolboxApp {
+    /// 切换全局热键：先注册新热键，成功后再落盘
+    pub(crate) fn change_hotkey(&mut self, id: &str, cx: &mut Context<Self>) {
+        let preset = settings::preset(id);
+        if settings::snapshot(&**cx).hotkey == preset.id {
+            return;
+        }
+        match crate::hotkey::rebind(&**cx, preset.spec) {
+            Ok(()) => {
+                match settings::update(&**cx, |settings| settings.hotkey = preset.id.to_string()) {
+                    Ok(_) => self.toast(
+                        ToastKind::Success,
+                        format!("全局快捷键已切换为 {}", preset.label),
+                        cx,
+                    ),
+                    Err(message) => self.toast(ToastKind::Error, message, cx),
+                }
+            }
+            Err(message) => self.toast(ToastKind::Error, message, cx),
+        }
+    }
+
+    pub(crate) fn toggle_close_to_tray(&mut self, cx: &mut Context<Self>) {
+        match settings::update(&**cx, |settings| {
+            settings.close_to_tray = !settings.close_to_tray
+        }) {
+            Ok(settings) => {
+                let text = if settings.close_to_tray {
+                    "关闭窗口后将驻留托盘"
+                } else {
+                    "关闭窗口将直接退出程序"
+                };
+                self.toast(ToastKind::Info, text, cx);
+            }
+            Err(message) => self.toast(ToastKind::Error, message, cx),
+        }
+    }
+
+    pub(crate) fn toggle_autostart(&mut self, cx: &mut Context<Self>) {
+        match settings::update(&**cx, |settings| settings.autostart = !settings.autostart) {
+            Ok(settings) => {
+                let text = if settings.autostart {
+                    "已开启开机自启"
+                } else {
+                    "已关闭开机自启"
+                };
+                self.toast(ToastKind::Success, text, cx);
+            }
+            Err(message) => self.toast(ToastKind::Error, message, cx),
+        }
+    }
+
     pub(crate) fn render_settings_page(&self, cx: &mut Context<Self>) -> Div {
         let mut page = div().flex().flex_col().w_full();
 
@@ -136,7 +199,10 @@ impl ToolboxApp {
                 .child(ui::panel_title(
                     "ℹ",
                     "数据文件",
-                    Some(format!("当前 {} 条记录", format_number(self.tools.len() as u64))),
+                    Some(format!(
+                        "当前 {} 条记录",
+                        format_number(self.tools.len() as u64)
+                    )),
                 ))
                 .child(
                     div()
@@ -154,25 +220,64 @@ impl ToolboxApp {
                 )
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
                         .mt(px(10.))
-                        .text_size(px(12.))
-                        .text_color(theme::text3())
-                        .child("数据以 JSON 明文存储，可直接用文本编辑器查看或编辑（编辑后需重启应用生效）。"),
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text3())
+                                .child("数据以 JSON 明文存储，可直接用文本编辑器查看或编辑。"),
+                        )
+                        .child(
+                            ui::btn_sm(ui::btn_ghost(eid("settings", "data-dir"), "📂 打开目录"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Err(message) = crate::service::open_data_dir() {
+                                        this.toast(ToastKind::Error, message, cx);
+                                    }
+                                })),
+                        ),
                 ),
         );
+
+        let current = settings::snapshot(&**cx);
+
+        let mut hotkey_chips = div().flex().items_center().gap(px(6.));
+        for preset in settings::presets() {
+            let active = preset.id == current.hotkey;
+            let id = preset.id;
+            hotkey_chips = hotkey_chips.child(
+                ui::chip(eid("hotkey", preset.id), preset.label.into(), None, active)
+                    .on_click(cx.listener(move |this, _, _, cx| this.change_hotkey(id, cx))),
+            );
+        }
 
         page = page.child(
             ui::panel()
                 .mb(px(16.))
                 .child(ui::panel_title(
                     "⚡",
-                    "快捷启动",
-                    Some("随时召唤的搜索面板".to_string()),
+                    "快捷启动与系统集成",
+                    Some("全局热键、托盘与开机自启".to_string()),
                 ))
                 .child(settings_row(
                     "全局快捷键",
-                    "在任意程序中按下即可呼出快速启动面板：输入名称或拼音首字母检索，↑↓ 选择，Enter 启动，Esc 或点击面板外关闭。",
-                    ui::badge("Alt + Space", theme::accent_text(), rgba(0x6366f129)),
+                    "任意程序下按下即可呼出快速启动面板：输入名称或拼音首字母检索，↑↓ 选择，Enter 启动，Esc 或点击面板外关闭。",
+                    hotkey_chips,
+                ))
+                .child(settings_row(
+                    "关闭到托盘",
+                    "开启后关闭主窗口只是收起界面，程序继续在托盘常驻，可用托盘图标或快捷键重新唤起。",
+                    switch(eid("settings", "tray"), current.close_to_tray)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_close_to_tray(cx))),
+                ))
+                .child(settings_row(
+                    "开机自启",
+                    "登录 Windows 后自动在后台启动并驻留托盘，不会弹出主窗口。",
+                    switch(eid("settings", "autostart"), current.autostart)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_autostart(cx))),
                 ))
                 .child(settings_row(
                     "单实例运行",
@@ -187,7 +292,18 @@ impl ToolboxApp {
                 .child(settings_row(
                     "mzxtoolbox 便携工具箱",
                     "版本 1.0.0 · GPUI + Rust · 本地优先的便携软件管理器",
-                    ui::badge("GPUI", theme::accent_text(), rgba(0x6366f129)),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(ui::badge("GPUI", theme::accent_text(), rgba(0x6366f129)))
+                        .child(
+                            ui::btn_ghost(eid("settings", "quit"), "⏻ 退出应用").on_click(
+                                cx.listener(|_, _, _, cx| {
+                                    crate::shell::send(&**cx, crate::shell::ShellEvent::Quit)
+                                }),
+                            ),
+                        ),
                 )),
         )
     }

@@ -10,6 +10,7 @@ use gpui::{
 use pinyin::ToPinyin;
 
 use crate::model::PortableTool;
+use crate::shell::{self, ShellEvent};
 use crate::store::AppState;
 use crate::text_input::TextInput;
 use crate::theme;
@@ -18,7 +19,7 @@ use crate::ui::{self, eid};
 /// 列表同时显示的最大行数
 const VISIBLE_ROWS: usize = 7;
 
-/// 一条可搜索的记录（预先算好拼音，避免每次输入都重算）
+/// 一条可搜索的工具记录（预先算好拼音，避免每次输入都重算）
 struct Entry {
     tool: PortableTool,
     haystack: String,
@@ -55,9 +56,70 @@ impl Entry {
     }
 }
 
+/// 面板里的系统动作，和工具一起参与搜索
+struct Action {
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+    hint: &'static str,
+    haystack: &'static str,
+    event: ShellEvent,
+}
+
+static ACTIONS: [Action; 4] = [
+    Action {
+        id: "settings",
+        glyph: "⚙",
+        label: "打开设置",
+        hint: "系统集成与数据管理",
+        haystack: "打开设置 设置 shezhi setting settings 首选项",
+        event: ShellEvent::OpenSettings,
+    },
+    Action {
+        id: "export",
+        glyph: "⬇",
+        label: "导出数据",
+        hint: "备份全部工具为 JSON",
+        haystack: "导出 数据 备份 daochu export backup json",
+        event: ShellEvent::ExportData,
+    },
+    Action {
+        id: "data-dir",
+        glyph: "📂",
+        label: "打开数据目录",
+        hint: "在资源管理器中查看 data/",
+        haystack: "打开 数据 目录 shuju directory folder open",
+        event: ShellEvent::OpenDataDir,
+    },
+    Action {
+        id: "quit",
+        glyph: "⏻",
+        label: "退出应用",
+        hint: "关闭 mzxtoolbox",
+        haystack: "退出 应用 关闭 tuichu quit exit",
+        event: ShellEvent::Quit,
+    },
+];
+
+/// 列表一行：工具或系统动作
+enum Row {
+    Tool(Entry),
+    Action(&'static Action),
+}
+
+impl Row {
+    fn haystack(&self) -> &str {
+        match self {
+            Row::Tool(entry) => &entry.haystack,
+            Row::Action(action) => action.haystack,
+        }
+    }
+}
+
 pub struct QuickPanel {
     repo: Arc<AppState>,
-    entries: Vec<Entry>,
+    rows: Vec<Row>,
+    tool_count: usize,
     search: Entity<TextInput>,
     selected: usize,
     error: Option<String>,
@@ -84,11 +146,15 @@ impl QuickPanel {
                 .then(b.launch_count.cmp(&a.launch_count))
                 .then(a.name.cmp(&b.name))
         });
-        let entries: Vec<Entry> = tools.into_iter().map(Entry::new).collect();
+        let tool_count = tools.len();
+        let mut rows: Vec<Row> = tools
+            .into_iter()
+            .map(|tool| Row::Tool(Entry::new(tool)))
+            .collect();
+        rows.extend(ACTIONS.iter().map(Row::Action));
 
-        let search = cx.new(|cx| {
-            TextInput::new("搜索工具名称、拼音或标签…", Some("🔍".into()), cx)
-        });
+        let search =
+            cx.new(|cx| TextInput::new("搜索工具名称、拼音或标签…", Some("🔍".into()), cx));
         cx.observe(&search, |this, _, cx| {
             this.selected = 0;
             this.error = None;
@@ -106,7 +172,8 @@ impl QuickPanel {
 
         let panel = Self {
             repo,
-            entries,
+            rows,
+            tool_count,
             search,
             selected: 0,
             error: None,
@@ -125,24 +192,24 @@ impl QuickPanel {
         panel
     }
 
-    fn filtered(&self, cx: &Context<Self>) -> Vec<&Entry> {
+    fn filtered(&self, cx: &Context<Self>) -> Vec<&Row> {
         let query = self.search.read(cx).content().trim().to_lowercase();
         if query.is_empty() {
-            return self.entries.iter().collect();
+            return self.rows.iter().collect();
         }
-        self.entries
+        self.rows
             .iter()
-            .filter(|entry| entry.haystack.contains(&query))
+            .filter(|row| row.haystack().contains(&query))
             .collect()
     }
 
-    fn launch(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((name, exists)) = self
-            .entries
-            .iter()
-            .find(|entry| entry.tool.id == id)
-            .map(|entry| (entry.tool.name.clone(), entry.tool.exists))
-        else {
+    fn launch_tool(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((name, exists)) = self.rows.iter().find_map(|row| match row {
+            Row::Tool(entry) if entry.tool.id == id => {
+                Some((entry.tool.name.clone(), entry.tool.exists))
+            }
+            _ => None,
+        }) else {
             return;
         };
         if !exists {
@@ -160,21 +227,21 @@ impl QuickPanel {
     }
 
     fn launch_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = self
-            .filtered(cx)
-            .get(self.selected)
-            .map(|entry| entry.tool.id.clone());
-        if let Some(id) = target {
-            self.launch(&id, window, cx);
+        let target = self.filtered(cx).get(self.selected).map(|row| match row {
+            Row::Tool(entry) => (Some(entry.tool.id.clone()), None),
+            Row::Action(action) => (None, Some(action.event)),
+        });
+        match target {
+            Some((_, Some(event))) => {
+                shell::send(&**cx, event);
+                window.remove_window();
+            }
+            Some((Some(id), None)) => self.launch_tool(&id, window, cx),
+            _ => {}
         }
     }
 
-    fn handle_key(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn handle_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "up" => {
                 if self.selected > 0 {
@@ -195,7 +262,7 @@ impl QuickPanel {
         }
     }
 
-    fn render_row(
+    fn render_tool_row(
         index: usize,
         entry: &Entry,
         selected: bool,
@@ -262,8 +329,84 @@ impl QuickPanel {
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected = index;
-                this.launch(&id, window, cx);
+                this.launch_tool(&id, window, cx);
             }))
+    }
+
+    fn render_action_row(
+        index: usize,
+        action: &'static Action,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let event = action.event;
+        div()
+            .id(eid("quick-action", action.id))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(10.))
+            .py(px(7.))
+            .rounded(px(8.))
+            .when(selected, |element| element.bg(rgba(0x8b5cf629)))
+            .when(!selected, |element| {
+                element.hover(|style| style.bg(rgba(0xffffff0d)))
+            })
+            .cursor_pointer()
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(26.))
+                    .h(px(26.))
+                    .rounded(px(7.))
+                    .bg(rgba(0xffffff12))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(13.))
+                    .child(action.glyph.to_string()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(if selected {
+                                theme::accent_text()
+                            } else {
+                                theme::text()
+                            })
+                            .child(action.label.to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(theme::text3())
+                            .child(action.hint.to_string()),
+                    ),
+            )
+            .child(ui::badge("动作", theme::text2(), rgba(0xffffff12)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.selected = index;
+                shell::send(&**cx, event);
+                window.remove_window();
+            }))
+    }
+
+    fn render_row(
+        index: usize,
+        row: &Row,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        match row {
+            Row::Tool(entry) => Self::render_tool_row(index, entry, selected, cx),
+            Row::Action(action) => Self::render_action_row(index, action, selected, cx),
+        }
     }
 }
 
@@ -286,13 +429,18 @@ impl Render for QuickPanel {
             .gap(px(1.))
             .flex_1()
             .min_h(px(0.))
-            .children(matches.iter().enumerate().skip(start).take(VISIBLE_ROWS).map(
-                |(index, entry)| Self::render_row(index, entry, index == selected, cx),
-            ))
+            .children(
+                matches
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take(VISIBLE_ROWS)
+                    .map(|(index, row)| Self::render_row(index, row, index == selected, cx)),
+            )
             .when(total == 0, |element| {
                 element.child(ui::empty_state(
                     "🔍",
-                    "没有匹配的工具",
+                    "没有匹配的结果",
                     "换个关键词，或用拼音首字母试试",
                 ))
             });
@@ -304,7 +452,7 @@ impl Render for QuickPanel {
         };
         let status = match &self.error {
             Some(error) => error.clone(),
-            None => format!("共 {} 个工具 · 收藏与常用优先", self.entries.len()),
+            None => format!("共 {} 个工具 · 收藏与常用优先", self.tool_count),
         };
 
         div()
@@ -334,7 +482,7 @@ impl Render for QuickPanel {
                             .flex_none()
                             .text_size(px(11.))
                             .text_color(theme::text3())
-                            .child(format!("{total} / {}", self.entries.len())),
+                            .child(format!("{total} / {}", self.rows.len())),
                     ),
             )
             .child(list)
@@ -357,7 +505,7 @@ impl Render for QuickPanel {
                             .text_size(px(11.))
                             .text_color(theme::text3())
                             .child("↑↓ 选择")
-                            .child("Enter 启动")
+                            .child("Enter 执行")
                             .child("Esc 关闭"),
                     ),
             )
